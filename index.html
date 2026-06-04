@@ -306,6 +306,22 @@ tr:last-child td{border-bottom:none}
     <div id="sidebar-user"></div>
   </div>
   <div id="main">
+    <div id="factory-tabs-bar" style="display:none;padding:0 24px;background:#fff;border-bottom:2px solid #e4e9f0">
+      <div style="display:flex;gap:0;align-items:center">
+        <button id="ftab-1공장" onclick="switchFactory('1공장')"
+          style="padding:10px 22px;border:none;background:none;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border-bottom:3px solid transparent;color:#8492a6">
+          🏭 1공장
+        </button>
+        <button id="ftab-2공장" onclick="switchFactory('2공장')"
+          style="padding:10px 22px;border:none;background:none;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border-bottom:3px solid transparent;color:#8492a6">
+          🏭 2공장
+        </button>
+        <button id="ftab-통합보기" onclick="switchFactory('통합보기')"
+          style="padding:10px 22px;border:none;background:none;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border-bottom:3px solid transparent;color:#8492a6">
+          📊 통합보기
+        </button>
+      </div>
+    </div>
     <div id="topbar">
       <div>
         <span class="page-title" id="page-title">대시보드</span>
@@ -378,8 +394,19 @@ function closeModal(){document.getElementById('modal-root').innerHTML=''}
 let USERS = [];
 let curUser=null;
 const ROLE_LABEL={master:'마스터',admin:'관리자',user:'일반사용자'};
-function canEdit(){return curUser&&(curUser.role==='master'||curUser.role==='admin')}
+function canEdit(){
+  if(!curUser)return false;
+  if(isMaster())return true;
+  if(curFactory==='통합보기')return false; // 통합보기에서는 수정 불가
+  if(curUser.role==='admin'){
+    // admin은 자기 공장만 수정 가능
+    if(!curUser.factory||curUser.factory==='전체')return true;
+    return curUser.factory===curFactory;
+  }
+  return false;
+}
 function isMaster(){return curUser&&curUser.role==='master'}
+function getActiveFactory(){return curFactory==='통합보기'?null:curFactory}
 
 /* ══════════════════════════════
    로그인/회원가입 UI
@@ -406,9 +433,15 @@ function doLogin(){
   if(u.status==='rejected'){errEl.textContent='가입이 거부된 계정입니다. 관리자에게 문의하세요.';return}
   if(u.status==='resigned'){errEl.textContent='퇴사 처리된 계정입니다.';return}
   curUser=u;
+  // 공장 초기 설정: admin은 자기 공장, master/전체는 1공장 기본
+  if(u.role==='admin' && u.factory && u.factory!=='전체'){
+    curFactory=u.factory;
+  } else {
+    curFactory='1공장';
+  }
   document.getElementById('auth-screen').classList.add('gone');
   errEl.textContent='';
-  initNav();renderSidebarUser();renderTopBtns();renderContent();
+  initNav();renderSidebarUser();showFactoryTabs();renderTopBtns();renderContent();
 }
 
 function doLogout(){
@@ -452,11 +485,13 @@ function renderSidebarUser(){
   if(!curUser)return;
   const rc={master:'#fef3c7:#92400e',admin:'#dbeafe:#1d4ed8',user:'#f1f5f9:#64748b'};
   const [rbg,rfc]=(rc[curUser.role]||'#f1f5f9:#64748b').split(':');
+  const factoryLabel=curUser.factory&&curUser.factory!=='전체'
+    ?`<span style="font-size:9px;padding:1px 6px;border-radius:99px;background:#1e2535;color:#94a3b8;margin-left:4px">${curUser.factory}</span>`:'';
   document.getElementById('sidebar-user').innerHTML=`
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:0 18px">
       <div style="width:32px;height:32px;border-radius:99px;background:${rbg};color:${rfc};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">${curUser.name[0]}</div>
       <div style="min-width:0">
-        <div style="font-weight:600;color:#cbd5e1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${curUser.name}</div>
+        <div style="font-weight:600;color:#cbd5e1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${curUser.name}${factoryLabel}</div>
         <div style="font-size:10px;color:#5f7390">${curUser.dept||''}</div>
       </div>
     </div>
@@ -478,6 +513,7 @@ let PREV_STOCK_SNAP={};
 let SAFETY_STOCK={};
 
 let curMenu='dashboard';
+let curFactory='1공장'; // 현재 선택된 공장 (1공장/2공장/통합보기)
 let showInactive=false;
 let txnDate=todayStr();
 let txnCatFilter='원자재';  // 전체 탭 삭제 — 기본값 원자재
@@ -514,26 +550,47 @@ const EXCEL_MAP={
 /* ══════════════════════════════
    재고 계산 (안정화)
 ══════════════════════════════ */
-function calcStockUpto(itemId,beforeDate){
+function calcStockUpto(itemId,beforeDate,factory){
   let s=0;
-  // 파이어베이스에 저장된 진짜 기록(TXN_LOG)을 기반으로 누적 계산
   TXN_LOG.forEach(t=>{
-    if(t.iid===itemId&&t.dt<beforeDate){
-      if(t.tp==='입고')s+=t.qty;
-      else if(t.tp==='출고'||t.tp==='폐기')s-=t.qty;
-      else if(t.tp==='재고조정')s+=t.qty;
-    }
+    if(t.iid!==itemId||t.dt>=beforeDate)return;
+    if(factory&&factory!=='통합보기'&&t.factory&&t.factory!==factory)return;
+    if(t.tp==='입고')s+=t.qty;
+    else if(t.tp==='출고'||t.tp==='폐기')s-=t.qty;
+    else if(t.tp==='재고조정')s+=t.qty;
   });
   return s;
 }
-function getPrevStock(itemId,date){
-  if(PREV_STOCK_SNAP[date]?.[itemId]!==undefined)return PREV_STOCK_SNAP[date][itemId];
-  return calcStockUpto(itemId,date);
+function getPrevStock(itemId,date,factory){
+  const f=factory!==undefined?factory:curFactory;
+  return calcStockUpto(itemId,date,f==='통합보기'?null:f);
 }
-function getTodayStock(itemId,date){
-  const p=getPrevStock(itemId,date);
-  const c=TXN_SHEET[date]?.[itemId]||{};
-  return p+(c.in||0)-(c.out||0)-(c.scrap||0)+(c.adj||0);
+function getTodayStock(itemId,date,factory){
+  const f=factory!==undefined?factory:curFactory;
+  if(f==='통합보기'){
+    // 통합보기: 1공장+2공장 합산
+    const p1=calcStockUpto(itemId,date,'1공장');
+    const p2=calcStockUpto(itemId,date,'2공장');
+    const c1=getSheetCell(itemId,date,'1공장');
+    const c2=getSheetCell(itemId,date,'2공장');
+    return (p1+c1.in-c1.out-c1.scrap+c1.adj)+(p2+c2.in-c2.out-c2.scrap+c2.adj);
+  }
+  const p=getPrevStock(itemId,date,f);
+  const c=getSheetCell(itemId,date,f);
+  return p+c.in-c.out-c.scrap+c.adj;
+}
+function getSheetCell(itemId,date,factory){
+  // TXN_LOG 기반으로 특정 날짜+품목+공장 수량 반환
+  const zero={in:0,out:0,scrap:0,adj:0};
+  const logs=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId&&(!factory||!t.factory||t.factory===factory));
+  if(!logs.length)return zero;
+  return logs.reduce((acc,t)=>{
+    if(t.tp==='입고')acc.in+=t.qty;
+    if(t.tp==='출고')acc.out+=t.qty;
+    if(t.tp==='폐기')acc.scrap+=t.qty;
+    if(t.tp==='재고조정')acc.adj+=t.qty;
+    return acc;
+  },{in:0,out:0,scrap:0,adj:0});
 }
 function setCell(date,itemId,field,val){
   if(!TXN_SHEET[date])TXN_SHEET[date]={};
@@ -588,28 +645,30 @@ function calcAvgStats(itemId){
 function calcRecommSafety(avgOut){return Math.ceil(avgOut*3)}
 
 /* 최근 10일 출고 일평균 × 15 = 자동 안전재고 */
-function calcAutoSafetyStock(itemId){
+function calcAutoSafetyStock(itemId,factory){
+  const f=factory!==undefined?factory:curFactory;
   const today=todayStr();
   const from=new Date();from.setDate(from.getDate()-10);
   const fromStr=from.toISOString().slice(0,10);
   const totalOut=TXN_LOG
-    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today)
+    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today&&(f==='통합보기'||!t.factory||t.factory===f))
     .reduce((s,t)=>s+t.qty,0);
   return Math.ceil((totalOut/10)*15);
 }
 
 /* 최근 30일 출고 일평균 기준 예상 운영 일수 (제품·부자재만) */
-function calcExpectedDays(itemId,c1){
+function calcExpectedDays(itemId,c1,factory){
   if(c1!=='제품'&&c1!=='부자재')return null;
+  const f=factory!==undefined?factory:curFactory;
   const today=todayStr();
   const from=new Date();from.setDate(from.getDate()-30);
   const fromStr=from.toISOString().slice(0,10);
   const totalOut=TXN_LOG
-    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today)
+    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today&&(f==='통합보기'||!t.factory||t.factory===f))
     .reduce((s,t)=>s+t.qty,0);
   const avgPerDay=totalOut/30;
   if(avgPerDay<=0)return null;
-  const stock=getTodayStock(itemId,today);
+  const stock=getTodayStock(itemId,today,f);
   if(stock<=0)return 0;
   return Math.floor(stock/avgPerDay);
 }
@@ -663,9 +722,13 @@ function expiryBadge(expiry){
   return`<span style="font-size:10px;padding:1px 6px;border-radius:99px;background:#f0fdf4;color:#166534;font-weight:600;display:inline-block;margin:1px">D-${d}</span>`;
 }
 // 특정 품목의 활성 묶음 (소비기한 오름차순)
-function getActiveLots(itemId){
-  return LOTS.filter(l=>l.itemId===itemId&&l.status==='active'&&l.remainQty>0)
-    .sort((a,b)=>(a.expiry||'').localeCompare(b.expiry||''));
+function getActiveLots(itemId,factory){
+  const f=factory!==undefined?factory:curFactory;
+  return LOTS.filter(l=>{
+    if(l.itemId!==itemId||l.status!=='active'||l.remainQty<=0)return false;
+    if(f&&f!=='통합보기'&&l.factory&&l.factory!==f)return false;
+    return true;
+  }).sort((a,b)=>(a.expiry||'').localeCompare(b.expiry||''));
 }
 
 /* 입출고 관리 - 입고 묶음 정보 입력 모달 */
@@ -768,6 +831,35 @@ function renderLotSection(itemId,c1){
 /* ══════════════════════════════
    네비게이션
 ══════════════════════════════ */
+function switchFactory(f){
+  // 권한 체크: admin은 자기 공장만 선택 가능
+  if(curUser.role==='admin' && curUser.factory && curUser.factory!=='전체'){
+    if(f!==curUser.factory && f!=='통합보기'){
+      showToast(`${curUser.factory} 담당자는 해당 공장만 접근 가능합니다.`,'#ef4444');return;
+    }
+  }
+  curFactory=f;
+  // 탭 스타일 업데이트
+  ['1공장','2공장','통합보기'].forEach(k=>{
+    const btn=document.getElementById('ftab-'+k);
+    if(!btn)return;
+    if(k===f){
+      btn.style.borderBottom='3px solid #3b7bff';
+      btn.style.color='#3b7bff';
+    } else {
+      btn.style.borderBottom='3px solid transparent';
+      btn.style.color='#8492a6';
+    }
+  });
+  renderTopBtns();renderContent();
+}
+
+function showFactoryTabs(){
+  const bar=document.getElementById('factory-tabs-bar');
+  if(bar) bar.style.display='block';
+  switchFactory(curFactory);
+}
+
 function initNav(){
   const vis=MENUS.filter(m=>!m.masterOnly||isMaster());
   document.getElementById('nav').innerHTML=vis.map(m=>`
@@ -1118,14 +1210,14 @@ function renderTxn(){
 
   const rows=baseItems.map(it=>{
     const cell   = sheetDay[it.id]||{};
-    const prevQ  = getPrevStock(it.id,date);
-    const todayQ = getTodayStock(it.id,date);
+    const prevQ  = getPrevStock(it.id,date,curFactory);
+    const todayQ = getTodayStock(it.id,date,curFactory);
     const safety = SAFETY_STOCK[it.id]!==undefined?SAFETY_STOCK[it.id]:it.safetyStock;
     const inV    = cell.in||'', outV=cell.out||'', scrapV=cell.scrap||'';
     const adjV   = (cell.adj!==undefined&&cell.adj!==0)?cell.adj:'';
     const roAttr = !canEdit()?'readonly style="cursor:not-allowed;opacity:.5"':'';
     const pending= pendingLots[it.id]||{};
-    const activeLots = getActiveLots(it.id); // 소비기한 오름차순 전체 목록
+    const activeLots = getActiveLots(it.id,curFactory); // 현재 공장 활성 lot
 
     // ── 소비기한 컬럼: 날짜+D일수+로트수량 전체 표시 ──
     const expiryTd = hasExpiry ? (()=>{
@@ -1266,7 +1358,7 @@ function refreshRow(itemId){
   const scrapV=Number(document.querySelector(`#row-${itemId} .td-scrap input`)?.value)||0;
   const adjV=Number(document.querySelector(`#row-${itemId} .td-adj input`)?.value)||0;
   const el=document.getElementById('today-'+itemId);if(!el)return;
-  const q=getPrevStock(itemId,txnDate)+inV-outV-scrapV+adjV;
+  const q=getPrevStock(itemId,txnDate,curFactory)+inV-outV-scrapV+adjV;
   el.textContent=fmt(q);el.classList.toggle('minus',q<0);
 }
 
@@ -1300,12 +1392,12 @@ async function saveSheet() {
 
     if(inV + outV + scrapV + adjV === 0) continue;
 
-    // ① 같은 날짜+품목 기존 Firebase 레코드 삭제 → 중복 방지 핵심 처리
-    const existing = TXN_LOG.filter(t => t.dt === date && t.iid === it.id);
+    // ① 같은 날짜+품목+공장 기존 레코드 삭제 → 중복 방지 핵심 처리
+    const existing = TXN_LOG.filter(t => t.dt === date && t.iid === it.id && (!t.factory||t.factory===curFactory));
     existing.forEach(t => {
       if(t._docId) batch.delete(window.fbDoc(window.db, 'txns', t._docId));
     });
-    TXN_LOG = TXN_LOG.filter(t => !(t.dt === date && t.iid === it.id));
+    TXN_LOG = TXN_LOG.filter(t => !(t.dt === date && t.iid === it.id && (!t.factory||t.factory===curFactory)));
     if(TXN_SHEET[date]) delete TXN_SHEET[date][it.id];
 
     // ② TXN_SHEET 업데이트
@@ -1318,10 +1410,10 @@ async function saveSheet() {
     // ③ 새 레코드 생성
     const ts = Date.now();
     const logs = [];
-    if(inV    > 0) logs.push({ dt:date, tp:'입고',    iid:it.id, qty:inV,    nt:'', mg:curUser.name });
-    if(outV   > 0) logs.push({ dt:date, tp:'출고',    iid:it.id, qty:outV,   nt:'', mg:curUser.name });
-    if(scrapV > 0) logs.push({ dt:date, tp:'폐기',    iid:it.id, qty:scrapV, nt:'', mg:curUser.name });
-    if(adjV  !== 0)logs.push({ dt:date, tp:'재고조정',iid:it.id, qty:adjV,   nt:'', mg:curUser.name });
+    if(inV    > 0) logs.push({ dt:date, tp:'입고',    iid:it.id, qty:inV,    nt:'', mg:curUser.name, factory:curFactory });
+    if(outV   > 0) logs.push({ dt:date, tp:'출고',    iid:it.id, qty:outV,   nt:'', mg:curUser.name, factory:curFactory });
+    if(scrapV > 0) logs.push({ dt:date, tp:'폐기',    iid:it.id, qty:scrapV, nt:'', mg:curUser.name, factory:curFactory });
+    if(adjV  !== 0)logs.push({ dt:date, tp:'재고조정',iid:it.id, qty:adjV,   nt:'', mg:curUser.name, factory:curFactory });
 
     logs.forEach((log, i) => {
       log.id = `T-${ts}-${it.id}-${i}`;
@@ -1340,7 +1432,7 @@ async function saveSheet() {
         if(pending.expiry || pending.lotNo){
           const newLot = {
             itemId: it.id, lotNo: pending.lotNo||'', expiry: pending.expiry||'',
-            inQty: inV, remainQty: inV, inDate: date, status:'active'
+            inQty: inV, remainQty: inV, inDate: date, status:'active', factory:curFactory
           };
           const lotRef = window.fbDoc(window.fbCollection(window.db,'lots'));
           batch.set(lotRef, newLot);
@@ -1405,8 +1497,8 @@ function openPrintPreview(){
       <th style="width:75px">당일재고</th><th style="width:55px">안전재고</th><th style="width:45px">상태</th>
     </tr></thead><tbody>
     ${groups[cat].map(it=>{
-      const prevQ=getPrevStock(it.id,date);
-      const todayQ=getTodayStock(it.id,date);
+      const prevQ=getPrevStock(it.id,date,curFactory);
+      const todayQ=getTodayStock(it.id,date,curFactory);
       const safety=SAFETY_STOCK[it.id]!==undefined?SAFETY_STOCK[it.id]:it.safetyStock;
       const warn=todayQ<safety;
       return`<tr>
@@ -1458,20 +1550,18 @@ function renderInventory(){
   const rows=baseList.length===0
     ?`<tr><td colspan="12" style="padding:32px;text-align:center;color:#8492a6">데이터 없음</td></tr>`
     :baseList.flatMap(it=>{
-      const stock    = getTodayStock(it.id,today);
+      const stock    = getTodayStock(it.id,today,curFactory);
       const safety   = getEffectiveSafety(it);
       const warn     = stock<safety;
-      const expDays  = calcExpectedDays(it.id,it.c1);
+      const expDays  = calcExpectedDays(it.id,it.c1,curFactory);
       const hasLot   = needsLot(it.c1);
-      const activeLots = getActiveLots(it.id);
+      const activeLots = getActiveLots(it.id,curFactory);
 
-      // lot 등록 창고재고 합산 (소비기한/이력번호 100% 매칭 재고)
-      // remainQty 합산 = lot이 등록된 재고만 집계
+      // lot 등록 창고재고 합산 (현재 공장 기준)
+      const factoryLots = LOTS.filter(l=>l.itemId===it.id&&(curFactory==='통합보기'||!l.factory||l.factory===curFactory));
       const lotStock = hasLot
-        ? LOTS.filter(l=>l.itemId===it.id&&l.status==='active'&&l.remainQty>0)
-              .reduce((s,l)=>s+l.remainQty,0)
+        ? factoryLots.filter(l=>l.status==='active'&&l.remainQty>0).reduce((s,l)=>s+l.remainQty,0)
         : null;
-      // 현재고와 Lot재고 차이 (양수면 lot 미등록 입고 있음, 음수면 lot 과잉)
       const lotDiff = hasLot ? (stock - lotStock) : 0;
       const hasMismatch = hasLot && Math.abs(lotDiff) > 0;
 
@@ -1487,9 +1577,9 @@ function renderInventory(){
         </td>`;
       }
 
-      // Lot 컬럼: 총입고 / 사용량 / 재고량 3줄 표시
-      const lotTotalIn  = hasLot ? LOTS.filter(l=>l.itemId===it.id).reduce((s,l)=>s+(l.inQty||0),0) : 0;
-      const lotTotalRem = hasLot ? LOTS.filter(l=>l.itemId===it.id&&l.status==='active'&&l.remainQty>0).reduce((s,l)=>s+(l.remainQty||0),0) : 0;
+      // Lot 컬럼: 총입고 / 사용량 / 재고량 3줄 표시 (현재 공장 기준)
+      const lotTotalIn  = hasLot ? factoryLots.reduce((s,l)=>s+(l.inQty||0),0) : 0;
+      const lotTotalRem = hasLot ? factoryLots.filter(l=>l.status==='active'&&l.remainQty>0).reduce((s,l)=>s+(l.remainQty||0),0) : 0;
       const lotTotalUsed= lotTotalIn - lotTotalRem;
 
       const lotStockTd = hasLot
@@ -1649,7 +1739,7 @@ function renderLedger(){
 
   // 오늘 출고/폐기 발생 품목 — 외부 스코프에서 선언해야 buildNonLotRows에서도 참조 가능
   const todayTxnItems=new Set(
-    TXN_LOG.filter(t=>t.dt===today&&(t.tp==='출고'||t.tp==='폐기')).map(t=>t.iid)
+    TXN_LOG.filter(t=>t.dt===today&&(t.tp==='출고'||t.tp==='폐기')&&(curFactory==='통합보기'||!t.factory||t.factory===curFactory)).map(t=>t.iid)
   );
 
   // 탭 카운트: 수불 이력 있는 품목 수
@@ -1671,6 +1761,7 @@ function renderLedger(){
     let lotList=LOTS.filter(l=>{
       const it=ITEMS.find(i=>i.id===l.itemId);
       if(!it||!LOT_CATS_SET.has(it.c1))return false;
+      if(curFactory!=='통합보기'&&l.factory&&l.factory!==curFactory)return false;
       if(ledgerCatFilter!=='전체'&&it.c1!==ledgerCatFilter)return false;
       if(ledgerFilter.iid&&l.itemId!==ledgerFilter.iid)return false;
       if(ledgerDateTo&&l.inDate>ledgerDateTo)return false;
@@ -1699,11 +1790,12 @@ function renderLedger(){
       return stock>0||todayTxnItems.has(i.id);
     });
 
-    // 날짜 범위 내 거래 집계 (없으면 0)
+    // 날짜 범위 내 거래 집계 (없으면 0, 현재 공장 기준)
     const txnByItem={};
     candidateItems.forEach(i=>{txnByItem[i.id]={iid:i.id,in:0,out:0,scrap:0,adj:0,mg:''};});
     TXN_LOG.filter(t=>{
       if(!txnByItem[t.iid])return false;
+      if(curFactory!=='통합보기'&&t.factory&&t.factory!==curFactory)return false;
       if(ledgerDateFrom&&t.dt<ledgerDateFrom)return false;
       if(ledgerDateTo&&t.dt>ledgerDateTo)return false;
       return true;
@@ -1787,11 +1879,12 @@ function renderLedger(){
       return stock>0||todayTxnItems.has(i.id);
     });
 
-    // 날짜 범위 내 거래 집계
+    // 날짜 범위 내 거래 집계 (현재 공장 기준)
     const aggByItem={};
     candidateItems.forEach(i=>{aggByItem[i.id]={iid:i.id,in:0,out:0,scrap:0,adj:0,mg:''};});
     TXN_LOG.filter(t=>{
       if(!aggByItem[t.iid])return false;
+      if(curFactory!=='통합보기'&&t.factory&&t.factory!==curFactory)return false;
       if(ledgerDateFrom&&t.dt<ledgerDateFrom)return false;
       if(ledgerDateTo&&t.dt>ledgerDateTo)return false;
       return true;
@@ -2084,6 +2177,11 @@ function renderUsers(){
               <option value="user">일반사용자</option>
               <option value="admin">관리자</option>
             </select>
+            <select id="factory-sel-${u.id}" style="padding:6px 9px;border-radius:6px;border:1px solid #e4e9f0;font-size:12px;font-family:inherit">
+              <option value="전체">전체(마스터급)</option>
+              <option value="1공장">1공장만</option>
+              <option value="2공장">2공장만</option>
+            </select>
             <button class="btn btn-save btn-sm" onclick="approveUser('${u.id}')">✓ 승인</button>
             <button class="btn btn-danger btn-sm" onclick="rejectUser('${u.id}')">✕ 거부</button>
           </div>
@@ -2108,6 +2206,13 @@ function renderUsers(){
       <td style="color:#8492a6;font-size:12px">${u.dept||'-'}</td>
       <td><span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;background:${rbg};color:${rfc}">${ROLE_LABEL[u.role]}</span></td>
       <td style="font-size:11px;color:#8492a6">${u.approvedAt||'-'}</td>
+      <td>
+        <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;
+          background:${u.factory==='1공장'?'#dbeafe':u.factory==='2공장'?'#fce7f3':'#f1f5f9'};
+          color:${u.factory==='1공장'?'#1d4ed8':u.factory==='2공장'?'#be185d':'#64748b'}">
+          ${u.factory||'전체'}
+        </span>
+      </td>
       <td>
         ${isMasterU?`<span style="font-size:11px;color:#8492a6">변경 불가</span>`:
         `<div style="display:flex;gap:5px">
@@ -2165,7 +2270,7 @@ function renderUsers(){
     <div style="font-size:13px;font-weight:600;margin-bottom:10px">활성 사용자 (${active.length}명)</div>
     <div class="card" style="margin-bottom:6px"><div class="tbl-wrap">
       <table><thead><tr>
-        <th>사용자</th><th>전화번호</th><th>소속</th><th>권한</th><th>승인일</th><th>권한 변경</th><th>퇴사 처리</th>
+        <th>사용자</th><th>전화번호</th><th>소속</th><th>권한</th><th>승인일</th><th>담당공장</th><th>권한 변경</th><th>퇴사 처리</th>
       </tr></thead><tbody>${activeRows}</tbody></table>
     </div></div>
     <div class="card card-pad" style="margin-top:16px">
@@ -2192,11 +2297,13 @@ function renderUsers(){
 async function approveUser(uid){
   const u=USERS.find(u=>u.id===uid);if(!u)return;
   const sel=document.getElementById('role-sel-'+uid);
+  const fsel=document.getElementById('factory-sel-'+uid);
   const role=sel?sel.value:'user';
+  const factory=fsel?fsel.value:'전체';
   try {
-    await window.fbUpdateDoc(window.fbDoc(window.db, "users", u._docId), { status: 'active', role: role, approvedAt: todayStr() });
-    u.status='active'; u.role=role; u.approvedAt=todayStr();
-    renderContent(); showToast(`${u.name}님을 ${ROLE_LABEL[role]}으로 승인했습니다.`);
+    await window.fbUpdateDoc(window.fbDoc(window.db, "users", u._docId), { status: 'active', role, factory, approvedAt: todayStr() });
+    u.status='active'; u.role=role; u.factory=factory; u.approvedAt=todayStr();
+    renderContent(); showToast(`${u.name}님을 ${ROLE_LABEL[role]}(${factory})으로 승인했습니다.`);
   } catch(e){ console.error(e); alert("승인 오류"); }
 }
 async function rejectUser(uid){
@@ -2390,8 +2497,8 @@ function changeInboundDate(date){
 }
 
 function loadInboundByDate(date){
-  // 해당 날짜의 입고 txn 조회
-  const dayTxns=TXN_LOG.filter(t=>t.dt===date&&t.tp==='입고');
+  // 해당 날짜의 입고 txn 조회 (현재 공장 기준)
+  const dayTxns=TXN_LOG.filter(t=>t.dt===date&&t.tp==='입고'&&(!t.factory||t.factory===curFactory));
   if(dayTxns.length===0){
     // 데이터 없으면 초기화
     inboundRows=[];
@@ -2399,8 +2506,8 @@ function loadInboundByDate(date){
     return;
   }
 
-  // 해당 날짜의 lot 조회
-  const dayLots=LOTS.filter(l=>l.inDate===date);
+  // 해당 날짜의 lot 조회 (현재 공장 기준)
+  const dayLots=LOTS.filter(l=>l.inDate===date&&(!l.factory||l.factory===curFactory));
 
   const newRows=[];
   dayTxns.forEach(t=>{
@@ -2574,18 +2681,13 @@ async function saveInbound(){
     const it=ITEMS.find(i=>i.id===itemId);
     if(!it)continue;
 
-    // ③ 기존 입고 txn 삭제 (중복 방지)
-    const existing=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId&&t.tp==='입고');
+    // ③ 기존 입고 txn 삭제 (현재 공장 기준 — 중복 방지)
+    const existing=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId&&t.tp==='입고'&&(!t.factory||t.factory===curFactory));
     existing.forEach(t=>{if(t._docId)batch.delete(window.fbDoc(window.db,'txns',t._docId))});
-    TXN_LOG=TXN_LOG.filter(t=>!(t.dt===date&&t.iid===itemId&&t.tp==='입고'));
+    TXN_LOG=TXN_LOG.filter(t=>!(t.dt===date&&t.iid===itemId&&t.tp==='입고'&&(!t.factory||t.factory===curFactory)));
 
-    // TXN_SHEET 업데이트
-    if(!TXN_SHEET[date])TXN_SHEET[date]={};
-    if(!TXN_SHEET[date][itemId])TXN_SHEET[date][itemId]={};
-    TXN_SHEET[date][itemId].in=totalQty;
-
-    // ④ 새 txn 레코드 생성
-    const log={dt:date,tp:'입고',iid:itemId,qty:totalQty,nt:'입고관리',mg:curUser.name,id:`T-${Date.now()}-${itemId}-in`};
+    // ④ 새 txn 레코드 생성 (합산 1건)
+    const log={dt:date,tp:'입고',iid:itemId,qty:totalQty,nt:'입고관리',mg:curUser.name,factory:curFactory,id:`T-${Date.now()}-${itemId}-in`};
     const newRef=window.fbDoc(window.fbCollection(window.db,'txns'));
     batch.set(newRef,log);
     log._docId=newRef.id;
@@ -2593,17 +2695,17 @@ async function saveInbound(){
 
     // ⑤ Lot 생성 (소비기한 있는 카테고리)
     if(needsLot(it.c1)){
-      // 기존 lot 중 오늘 날짜+품목 lot 삭제 후 재생성 (중복 방지)
-      const existingLots=LOTS.filter(l=>l.itemId===itemId&&l.inDate===date);
+      // 기존 lot 삭제 (현재 공장 기준 — 중복 방지)
+      const existingLots=LOTS.filter(l=>l.itemId===itemId&&l.inDate===date&&(!l.factory||l.factory===curFactory));
       existingLots.forEach(l=>{if(l._docId)batch.delete(window.fbDoc(window.db,'lots',l._docId))});
-      LOTS=LOTS.filter(l=>!(l.itemId===itemId&&l.inDate===date));
+      LOTS=LOTS.filter(l=>!(l.itemId===itemId&&l.inDate===date&&(!l.factory||l.factory===curFactory)));
 
       const rows4item=validRows.filter(r=>r.itemId===itemId);
       rows4item.forEach(r=>{
         if(!r.expiry&&!r.lotNo)return;
         const newLot={
           itemId, lotNo:r.lotNo||'', expiry:r.expiry||'',
-          inQty:r.qty, remainQty:r.qty, inDate:date, status:'active'
+          inQty:r.qty, remainQty:r.qty, inDate:date, status:'active', factory:curFactory
         };
         const lotRef=window.fbDoc(window.fbCollection(window.db,'lots'));
         batch.set(lotRef,newLot);
@@ -2625,8 +2727,104 @@ async function saveInbound(){
   }
 }
 
+/* ══════════════════════════════
+   통합보기
+══════════════════════════════ */
+let unifiedCatFilter='전체';
+function renderUnified(){
+  const today=todayStr();
+  const UCATS=['전체','원자재','부자재','원육','제품'];
+
+  // 분류 탭 카운트 (활성 품목 기준)
+  const catCounts={};
+  UCATS.forEach(c=>{
+    catCounts[c]=c==='전체'
+      ?ITEMS.filter(i=>i.on).length
+      :ITEMS.filter(i=>i.on&&i.c1===c).length;
+  });
+  const catTabs=UCATS.map(c=>`
+    <button class="cat-tab${c===unifiedCatFilter?' sel-'+(c==='전체'?'all':c):''}"
+      onclick="unifiedCatFilter='${c}';renderContent()"
+      style="${c===unifiedCatFilter&&c==='전체'?'background:#1e2535;color:#fff;border-color:#1e2535':''}">
+      ${c} <span style="font-size:10px;opacity:.75">(${catCounts[c]})</span></button>`).join('');
+
+  const baseItems=unifiedCatFilter==='전체'
+    ?sortItems(ITEMS.filter(i=>i.on))
+    :sortItems(ITEMS.filter(i=>i.on&&i.c1===unifiedCatFilter));
+
+  // 각 공장별 재고 계산
+  const rows=baseItems.map(it=>{
+    const s1=calcStockUpto(it.id,today,'1공장')+getSheetCell(it.id,today,'1공장').in
+             -getSheetCell(it.id,today,'1공장').out-getSheetCell(it.id,today,'1공장').scrap
+             +getSheetCell(it.id,today,'1공장').adj;
+    const s2=calcStockUpto(it.id,today,'2공장')+getSheetCell(it.id,today,'2공장').in
+             -getSheetCell(it.id,today,'2공장').out-getSheetCell(it.id,today,'2공장').scrap
+             +getSheetCell(it.id,today,'2공장').adj;
+    const total=s1+s2;
+    const safety=getEffectiveSafety(it);
+    const warn=total<safety;
+    return`<tr>
+      <td><span class="td-code">${it.id}</span></td>
+      <td>${pill(it.c1)}</td>
+      <td style="color:#8492a6;font-size:11px">${it.c2}</td>
+      <td style="font-weight:600">${it.nm}</td>
+      <td style="color:#8492a6;font-size:11px">${it.sp}</td>
+      <td>${it.ut}</td>
+      <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:${s1<=0?'#ef4444':'#1d4ed8'}">${fmt(s1)}</td>
+      <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:${s2<=0?'#ef4444':'#be185d'}">${fmt(s2)}</td>
+      <td style="text-align:right;font-family:'Courier New',monospace;font-weight:900;font-size:14px;color:${total<=0?'#ef4444':warn?'#f59e0b':'#166534'}">${fmt(total)}</td>
+      <td style="text-align:center">${warn?'<span class="pill" style="background:#fef2f2;color:#dc2626">⚠ 미달</span>':'<span class="pill" style="background:#dcfce7;color:#166534">✓ 정상</span>'}</td>
+    </tr>`;
+  }).join('')||`<tr><td colspan="10" style="padding:32px;text-align:center;color:#8492a6">해당 분류에 품목이 없습니다.</td></tr>`;
+
+  // 요약 카드
+  const totalItems=baseItems.length;
+  const warnItems=baseItems.filter(it=>{
+    const s1=calcStockUpto(it.id,today,'1공장');
+    const s2=calcStockUpto(it.id,today,'2공장');
+    return (s1+s2)<getEffectiveSafety(it);
+  }).length;
+
+  return`
+    <div class="stat-grid" style="margin-bottom:16px">
+      <div class="stat-card" style="border-top:3px solid #1d4ed8"><div class="label">1공장 품목</div>
+        <div class="value" style="color:#1d4ed8">${ITEMS.filter(i=>i.on).length}</div>
+        <div class="sub">입고 이력 기준</div>
+      </div>
+      <div class="stat-card" style="border-top:3px solid #be185d"><div class="label">2공장 품목</div>
+        <div class="value" style="color:#be185d">${ITEMS.filter(i=>i.on).length}</div>
+        <div class="sub">입고 이력 기준</div>
+      </div>
+      <div class="stat-card" style="border-top:3px solid #10b981"><div class="label">통합 정상</div>
+        <div class="value" style="color:#10b981">${totalItems-warnItems}</div>
+        <div class="sub">${fmtDate(today)} 기준</div>
+      </div>
+      <div class="stat-card" style="border-top:3px solid #ef4444"><div class="label">통합 미달</div>
+        <div class="value" style="color:${warnItems>0?'#ef4444':'#10b981'}">${warnItems}</div>
+        <div class="sub">${warnItems>0?'⚠ 보충 필요':'✓ 전체 정상'}</div>
+      </div>
+    </div>
+    <div class="cat-tabs">${catTabs}</div>
+    <div class="card"><div class="tbl-wrap">
+      <table><thead><tr style="background:#f8fafc">
+        <th>품목코드</th><th>분류1</th><th>분류2</th><th>제품명</th><th>규격</th><th>단위</th>
+        <th style="text-align:right;background:#dbeafe;color:#1d4ed8;min-width:90px">🏭 1공장</th>
+        <th style="text-align:right;background:#fce7f3;color:#be185d;min-width:90px">🏭 2공장</th>
+        <th style="text-align:right;background:#dcfce7;color:#166534;min-width:90px;font-size:13px">합계</th>
+        <th style="text-align:center">상태</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+    </div></div>
+    <div style="font-size:11px;color:#8492a6;margin-top:8px">
+      통합보기는 조회 전용입니다. 데이터 입력은 각 공장 탭에서 진행하세요.
+    </div>`;
+}
+
 function renderContent(){
   const el=document.getElementById('content');
+  if(curFactory==='통합보기'){
+    el.innerHTML=renderUnified();
+    return;
+  }
   switch(curMenu){
     case 'dashboard': el.innerHTML=renderDashboard();break;
     case 'items':     el.innerHTML=renderItems();break;
