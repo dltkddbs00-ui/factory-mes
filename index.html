@@ -87,6 +87,7 @@ html,body{height:100%;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-ser
 .pill-부자재{background:#e0e7ff;color:#4338ca}
 .pill-원육{background:#fce7f3;color:#be185d}
 .pill-제품{background:#dcfce7;color:#166534}
+.pill-상품{background:#dcfce7;color:#166534}
 .pill-반제품{background:#fef9c3;color:#a16207}
 .pill-소모품{background:#f3e8ff;color:#7e22ce}
 .pill-부품{background:#ffe4e6;color:#be123c}
@@ -495,17 +496,64 @@ function renderSidebarUser(){
         <div style="font-size:10px;color:#5f7390">${curUser.dept||''}</div>
       </div>
     </div>
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 18px 14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 18px 8px">
       <span style="font-size:10px;padding:2px 7px;border-radius:99px;background:${rbg};color:${rfc};font-weight:700">${ROLE_LABEL[curUser.role]}</span>
       <button onclick="doLogout()" style="background:none;border:none;color:#5f7390;font-size:11px;cursor:pointer;font-family:inherit">로그아웃</button>
     </div>
+    <div style="padding:0 18px 14px">
+      <button onclick="openChangePwModal()" style="width:100%;background:#232c42;border:1px solid #2d3650;color:#94a3b8;font-size:11px;cursor:pointer;font-family:inherit;padding:6px;border-radius:6px">🔒 비밀번호 변경</button>
+    </div>
     <div style="border-top:1px solid #2d3650"></div>`;
+}
+
+// 비밀번호 변경 모달
+function openChangePwModal(){
+  if(!curUser)return;
+  document.getElementById('modal-root').innerHTML=`
+    <div class="modal-bg" onclick="if(event.target===this)closeModal()">
+      <div class="modal-box" style="max-width:420px">
+        <div class="modal-head"><h3>비밀번호 변경</h3><button class="close" onclick="closeModal()">×</button></div>
+        <div class="modal-body">
+          <div style="font-size:12px;color:#8492a6;margin-bottom:12px">${curUser.name} (${curUser.id}) 님의 비밀번호를 변경합니다.</div>
+          <div class="form-row"><label>현재 비밀번호 *</label><input type="password" id="pw-cur" placeholder="현재 비밀번호"></div>
+          <div class="form-row"><label>새 비밀번호 *</label><input type="password" id="pw-new" placeholder="새 비밀번호 (4자 이상)"></div>
+          <div class="form-row"><label>새 비밀번호 확인 *</label><input type="password" id="pw-new2" placeholder="새 비밀번호 다시 입력"></div>
+          <div class="modal-footer">
+            <button class="btn btn-white" onclick="closeModal()">취소</button>
+            <button class="btn btn-blue" onclick="changePassword()">변경</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function changePassword(){
+  const cur=document.getElementById('pw-cur').value;
+  const nw=document.getElementById('pw-new').value;
+  const nw2=document.getElementById('pw-new2').value;
+  if(cur!==curUser.pw){ alert('현재 비밀번호가 일치하지 않습니다.'); return; }
+  if(!nw||nw.length<4){ alert('새 비밀번호는 4자 이상이어야 합니다.'); return; }
+  if(nw!==nw2){ alert('새 비밀번호 확인이 일치하지 않습니다.'); return; }
+  if(nw===cur){ alert('기존 비밀번호와 다른 비밀번호를 입력하세요.'); return; }
+  try{
+    await window.fbUpdateDoc(window.fbDoc(window.db,'users',curUser._docId),{pw:nw});
+    curUser.pw=nw;
+    const u=USERS.find(x=>x.id===curUser.id); if(u)u.pw=nw;
+    closeModal();
+    showToast('비밀번호가 변경되었습니다.','#10b981');
+  }catch(e){ console.error(e); alert('비밀번호 변경 실패!'); }
 }
 
 /* ══════════════════════════════
    초기 데이터
 ══════════════════════════════ */
 const CATS=['전체','원자재','부자재','원육','제품'];
+/* 품목 분류 코드 마스터 (상품·부자재 자동 채번) */
+const CAT_BIG={"농산물": "1", "축산물": "2", "수산물": "3", "가공식품": "4", "포장재": "5", "소모품·비품": "6", "기타": "9"};
+const CAT_ORIGIN={"대한민국": "KR", "미국": "US", "호주": "AU", "캐나다": "CA", "뉴질랜드": "NZ", "브라질": "BR", "아르헨티나": "AR", "칠레": "CL", "멕시코": "MX", "우루과이": "UY", "파라과이": "PY", "페루": "PE", "에콰도르": "EC", "스페인": "ES", "네덜란드": "NL", "독일": "DE", "덴마크": "DK", "프랑스": "FR", "이탈리아": "IT", "벨기에": "BE", "오스트리아": "AT", "아일랜드": "IE", "영국": "GB", "폴란드": "PL", "헝가리": "HU", "포르투갈": "PT", "핀란드": "FI", "스웨덴": "SE", "노르웨이": "NO", "러시아": "RU", "중국": "CN", "일본": "JP", "대만": "TW", "태국": "TH", "베트남": "VN", "인도네시아": "ID", "필리핀": "PH", "말레이시아": "MY", "인도": "IN", "해당없음": "00"};
+const CAT_STORAGE={"냉동": "F", "냉장": "C", "상온": "A"};
+const CAT_PRODUCT={"농산물": {"code": "1", "mid": {"채소": {"code": "01", "sub": {"엽채류": "01", "근채류": "02", "과채류": "03", "조미채소류": "04", "서류": "05", "나물·싹채소": "06", "기타": "07"}}, "과일": {"code": "02", "sub": {"인과류": "01", "감귤류": "02", "핵과류": "03", "장과류": "04", "열대과일": "05", "박과 과일": "06", "기타": "07"}}, "곡류": {"code": "03", "sub": {"쌀": "01", "잡곡": "02", "맥류": "03", "기타": "04"}}, "두류·견과": {"code": "04", "sub": {"콩류": "01", "견과류": "02", "종실류": "03", "기타": "04"}}, "버섯·기타": {"code": "05", "sub": {"버섯": "01", "기타": "02"}}}}, "수산물": {"code": "3", "mid": {"생선": {"code": "01", "sub": {"흰살생선": "01", "등푸른생선": "02", "연어·송어": "03", "참치류": "04", "장어류": "05", "민물생선": "06", "기타": "07"}}, "갑각류": {"code": "02", "sub": {"새우": "01", "게": "02", "랍스터·가재": "03", "기타": "04"}}, "패류": {"code": "03", "sub": {"조개류": "01", "굴": "02", "전복": "03", "소라·고둥": "04", "기타": "05"}}, "연체류": {"code": "04", "sub": {"오징어류": "01", "문어": "02", "낙지·주꾸미": "03", "기타": "04"}}, "해조류": {"code": "05", "sub": {"김": "01", "미역": "02", "다시마": "03", "기타": "04"}}, "건어물": {"code": "06", "sub": {"건멸치·잔고기": "01", "건조 어류": "02", "건조 연체·갑각류": "03", "기타": "04"}}}}, "가공식품": {"code": "4", "mid": {"육가공": {"code": "01", "sub": {"햄": "01", "소시지": "02", "베이컨": "03", "양념육": "04", "성형육": "05", "튀김·까스": "06", "조리육": "07", "육포·건조육": "08", "기타": "09"}}, "수산가공": {"code": "02", "sub": {"어묵": "01", "맛살": "02", "젓갈": "03", "튀김·까스": "04", "조미수산": "05", "통조림": "06", "염장": "07", "기타": "08"}}, "농산가공": {"code": "03", "sub": {"김치": "01", "두부·콩가공": "02", "장아찌·절임": "03", "튀김·전": "04", "통조림·병조림": "05", "잼·과일가공": "06", "기타": "07"}}, "장류": {"code": "04", "sub": {"고추장": "01", "된장": "02", "쌈장": "03", "간장": "04", "춘장": "05", "기타": "06"}}, "소스·드레싱": {"code": "05", "sub": {"양념소스": "01", "디핑·토핑소스": "02", "드레싱·마요네즈": "03", "케첩·머스터드": "04", "육수·농축액": "05", "기타": "06"}}, "시즈닝·향신료": {"code": "06", "sub": {"시즈닝·조미료": "01", "향신료": "02", "고춧가루": "03", "깨가공": "04", "기타": "05"}}, "유지류": {"code": "07", "sub": {"식물성 식용유": "01", "참기름·들기름": "02", "동물성 유지": "03", "기타": "04"}}, "당·염류": {"code": "08", "sub": {"설탕": "01", "소금": "02", "물엿·시럽": "03", "감미료": "04", "기타": "05"}}, "곡물·면·밥류": {"code": "09", "sub": {"면류": "01", "밥류": "02", "만두": "03", "피자": "04", "떡": "05", "시리얼": "06", "가루류": "07", "기타": "08"}}, "과자·베이커리": {"code": "10", "sub": {"과자·스낵": "01", "빵·케이크": "02", "초콜릿·사탕·젤리": "03", "기타": "04"}}, "음료·생수·커피": {"code": "11", "sub": {"생수·탄산수": "01", "탄산음료": "02", "주스": "03", "커피·차": "04", "주류": "05", "기타": "06"}}, "건강식품": {"code": "12", "sub": {"비타민·영양제": "01", "홍삼·인삼": "02", "건강즙·진액": "03", "프로틴": "04", "기타": "05"}}, "유제품": {"code": "13", "sub": {"우유": "01", "치즈": "02", "버터·크림": "03", "요거트": "04", "기타": "05"}}}}, "기타": {"code": "9", "mid": {"임시": {"code": "01", "sub": {"임시": "01"}}}}, "축산물(알류)": {"code": "2", "mid": {"알류": {"code": "05", "sub": {"계란": "01", "메추리알": "02", "기타": "03"}}}}};
+const CAT_BUSUPPLY={"포장재": {"code": "5", "mid": {"박스·외포장": {"code": "01", "sub": {"종이박스": "01", "아이스박스": "02", "기타": "03"}}, "비닐·내포장": {"code": "02", "sub": {"비닐봉투": "01", "진공팩": "02", "랩": "03", "기타": "04"}}, "트레이·용기": {"code": "03", "sub": {"트레이": "01", "용기": "02", "기타": "03"}}, "라벨·스티커": {"code": "04", "sub": {"라벨": "01", "스티커": "02", "기타": "03"}}, "기타 포장재": {"code": "05", "sub": {"테이프": "01", "끈·밴드": "02", "기타": "03"}}, "완충재": {"code": "06", "sub": {"에어캡": "01", "간지": "02", "종이완충재": "03", "기타": "04"}}, "보냉재": {"code": "07", "sub": {"아이스팩": "01", "드라이아이스": "02", "보냉백": "03", "기타": "04"}}}}, "소모품·비품": {"code": "6", "mid": {"위생용품": {"code": "01", "sub": {"일반": "01"}}, "작업소모품": {"code": "02", "sub": {"일반": "01"}}, "비품": {"code": "03", "sub": {"일반": "01"}}, "기타 소모품": {"code": "04", "sub": {"일반": "01"}}}}};
 let ITEMS=[];
 let TXN_LOG=[];
 let TXN_SHEET={};
@@ -516,7 +564,7 @@ let curMenu='dashboard';
 let curFactory='1공장'; // 현재 선택된 공장 (1공장/2공장/통합보기)
 let showInactive=false;
 let txnDate=todayStr();
-let txnCatFilter='원자재';  // 전체 탭 삭제 — 기본값 원자재
+let txnCatFilter='상품';  // 기본값 상품
 let showAvgPanel=true;
 let ledgerFilter={iid:'',tp:''};
 let ledgerDateFrom='';
@@ -528,7 +576,7 @@ let itemCatFilter='전체';   // 품목마스터 분류 탭
 // 입고 관리 상태
 let inboundDate=todayStr();
 let inboundRows=[];        // [{itemId, expiry, lotNo, qty, _rowId}]
-let inboundCatFilter='원자재';
+let inboundCatFilter='전체';
 let excelStep=1,excelHeaders=[],excelRows=[],excelMapping={},excelParsed=[];
 
 const MENUS=[
@@ -701,11 +749,26 @@ function sortItemsByNm(arr){
 let LOTS=[];       // Firebase lots 컬렉션 메모리 캐시
 let pendingLots={}; // { itemId: [{expiry, lotNo, qty}] } - 저장 전 임시
 
-// 묶음 관리 대상 여부
-const LOT_CATS   =['원육','원자재','제품']; // 소비기한 관리
-const LOTNO_CATS =['원육'];                  // 이력번호도 관리
+// 품목 분야 판정 (상품/부자재) — 구데이터 호환
+function itemField(it){
+  if(!it)return '상품';
+  if(it.field)return it.field;
+  return it.c1==='부자재' ? '부자재' : '상품';
+}
+// 묶음(소비기한) 관리 대상 여부
+//  - 상품(field='상품' 또는 c1='제품'): 기본 소비기한 관리, 단 expManage==='N'이면 관리 안 함
+//  - 부자재: 관리 안 함
+const LOT_CATS   =['원육','원자재','제품']; // (구데이터 호환용)
+const LOTNO_CATS =['원육'];                  // 이력번호 관리 (현재 미사용)
 function needsLot(c1){return LOT_CATS.includes(c1)}
 function needsLotNo(c1){return LOTNO_CATS.includes(c1)}
+// 품목 객체 기준 소비기한 관리 여부 (신규 체계)
+function itemNeedsLot(it){
+  if(!it)return false;
+  if(itemField(it)==='부자재')return false;
+  if(it.expManage==='N')return false;
+  return true; // 상품은 기본 관리
+}
 
 // 소비기한까지 남은 일수
 function expiryDays(expiry){
@@ -882,7 +945,7 @@ function goMenu(k){
 function renderTopBtns(){
   if(!curUser)return;
   const map={
-    items:canEdit()?`<button class="btn btn-green" onclick="openExcelModal()">⬆ 엑셀 일괄 등록</button><button class="btn btn-blue" onclick="openItemModal()">+ 품목 등록</button>`:'',
+    items:canEdit()?`<button class="btn btn-blue" onclick="openItemModal()">+ 품목 등록</button>`:'',
     inbound:canEdit()?`<button class="btn btn-save" onclick="saveInbound()">💾 입고 저장</button>`:'',
     txn:canEdit()
       ?`<button class="btn btn-print" onclick="openPrintPreview()">🖨 인쇄</button><button class="btn btn-save" onclick="saveSheet()">💾 저장</button>`
@@ -901,10 +964,11 @@ function renderDashboard(){
   const offCnt=ITEMS.filter(i=>!i.on).length;
   const defQ=TXN_LOG.filter(t=>t.tp==='폐기').reduce((s,t)=>s+t.qty,0);
 
-  // 분류별 재고 정상/미달 집계 (단위 혼용 문제 해결)
-  const catColors={원자재:'#1d4ed8',부자재:'#4338ca',원육:'#be185d',제품:'#166534'};
-  const catBadges=CATS.slice(1).map(c=>{
-    const items=ITEMS.filter(i=>i.on&&i.c1===c);
+  // 분야별 재고 정상/미달 집계 (상품·부자재)
+  const DASH_FIELDS=['상품','부자재'];
+  const catColors={상품:'#166534',부자재:'#4338ca'};
+  const catBadges=DASH_FIELDS.map(c=>{
+    const items=ITEMS.filter(i=>i.on&&itemField(i)===c);
     const warnCnt=items.filter(it=>{
       const stock=getTodayStock(it.id,today);
       const safety=getEffectiveSafety(it);
@@ -918,16 +982,17 @@ function renderDashboard(){
     </div>`;
   }).join('');
 
-  const DB_CATS=['전체','원자재','부자재','원육','제품'];
+  const DB_CATS=['전체','상품','부자재'];
+  if(!DB_CATS.includes(dashCatFilter)) dashCatFilter='전체';
   const dashItems=dashCatFilter==='전체'
     ? sortItemsByNm(onItems)
-    : sortItemsByNm(onItems.filter(i=>i.c1===dashCatFilter));
+    : sortItemsByNm(onItems.filter(i=>itemField(i)===dashCatFilter));
 
   const dashTabs=DB_CATS.map(c=>{
-    const cnt=c==='전체'?onItems.length:onItems.filter(i=>i.c1===c).length;
+    const cnt=c==='전체'?onItems.length:onItems.filter(i=>itemField(i)===c).length;
     const warnN=c==='전체'
       ? onItems.filter(it=>getTodayStock(it.id,today)<getEffectiveSafety(it)).length
-      : onItems.filter(it=>it.c1===c&&getTodayStock(it.id,today)<getEffectiveSafety(it)).length;
+      : onItems.filter(it=>itemField(it)===c&&getTodayStock(it.id,today)<getEffectiveSafety(it)).length;
     return`<button onclick="dashCatFilter='${c}';renderContent()"
       style="padding:5px 12px;border:none;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;font-family:inherit;
         ${c===dashCatFilter?'background:#1e2535;color:#fff':'background:#f1f5f9;color:#64748b'}">
@@ -965,7 +1030,7 @@ function renderDashboard(){
       <div class="stat-card" style="border-top:3px solid #f59e0b"><div class="label">누적 폐기</div><div class="value">${fmt(defQ)}</div><div class="sub">전체 기간 누계</div></div>
       <div class="stat-card" style="border-top:3px solid #ef4444"><div class="label">안전재고 미달</div><div class="value" style="color:${warnCnt>0?'#ef4444':'#10b981'}">${warnCnt}</div><div class="sub">${warnCnt>0?'⚠ 보충 필요':'✓ 전체 정상'}</div></div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px">${catBadges}</div>
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px">${catBadges}</div>
     <div class="grid-2">
       <div class="card card-pad">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
@@ -981,8 +1046,12 @@ function renderDashboard(){
 /* ══════════════════════════════
    품목 마스터 (파이어베이스 연동 업데이트)
 ══════════════════════════════ */
+let expandedItem=null; // 펼쳐진 품목코드
+function toggleItemDetail(id){ expandedItem = (expandedItem===id?null:id); renderContent(); }
+
 function renderItems(){
-  const ITEM_CATS=['전체','원자재','부자재','원육','제품'];
+  const ITEM_CATS=['전체','상품','부자재'];
+  const itField=i=>i.field||(i.c1==='부자재'?'부자재':'상품');
   const onCnt=ITEMS.filter(i=>i.on).length;
   const offCnt=ITEMS.filter(i=>!i.on).length;
 
@@ -990,7 +1059,7 @@ function renderItems(){
   ITEM_CATS.forEach(c=>{
     catCounts[c]=c==='전체'
       ?ITEMS.filter(i=>showInactive||i.on).length
-      :ITEMS.filter(i=>(showInactive||i.on)&&i.c1===c).length;
+      :ITEMS.filter(i=>(showInactive||i.on)&&itField(i)===c).length;
   });
   const catTabs=ITEM_CATS.map(c=>`
     <button class="cat-tab${c===itemCatFilter?' sel-'+(c==='전체'?'all':c):''}"
@@ -999,25 +1068,60 @@ function renderItems(){
       ${c} <span style="font-size:10px;opacity:.75">(${catCounts[c]})</span></button>`).join('');
 
   const baseList=showInactive?ITEMS:ITEMS.filter(i=>i.on);
-  const filtered=itemCatFilter==='전체'?baseList:baseList.filter(i=>i.c1===itemCatFilter);
+  const filtered=itemCatFilter==='전체'?baseList:baseList.filter(i=>itField(i)===itemCatFilter);
   const vis=sortItems(filtered);
 
+  // 상세 펼침 — 전체 정보
+  function detailRow(it){
+    const row=(label,val)=>(val!==undefined&&val!==null&&val!=='')
+      ?`<div style="display:flex;gap:6px;font-size:11px;padding:2px 0"><span style="color:#8492a6;min-width:92px">${label}</span><span style="color:#1e293b;font-weight:600">${val}</span></div>`:'';
+    const clsPath=[it.field||it.c1,it.big,it.mid,it.sml].filter(Boolean).join(' › ');
+    let blocks='';
+    // 공통
+    blocks+=`<div><div style="font-size:11px;font-weight:800;color:#3b7bff;margin-bottom:4px">분류·코드</div>
+      ${row('분류경로',clsPath)}${row('원산지',it.origin)}${row('보관',it.storage)}${row('출고방식',it.outType)}</div>`;
+    blocks+=`<div><div style="font-size:11px;font-weight:800;color:#3b7bff;margin-bottom:4px">단위·포장</div>
+      ${row('재고단위',it.ut)}${row('입고단위',it.inUnit)}${row('입고표준중량',it.inKg?it.inKg+'kg':'')}
+      ${row('내포장단위',it.innerUnit)}${row('내포장중량',it.innerQty?it.innerQty+(it.weightUnit||''):'')}${row('입수량',it.inQtyPer)}</div>`;
+    if((it.field||it.c1)!=='부자재'){
+      blocks+=`<div><div style="font-size:11px;font-weight:800;color:#3b7bff;margin-bottom:4px">소비기한</div>
+        ${row('관리',it.expManage==='Y'?'관리함':it.expManage==='N'?'관리안함':'')}${row('기한',it.expTerm?it.expTerm+' '+(it.expUnit||''):'')}</div>`;
+    }else{
+      blocks+=`<div><div style="font-size:11px;font-weight:800;color:#3b7bff;margin-bottom:4px">치수·재질</div>
+        ${row('치수기준',it.dimBase)}${row('가로',it.dimW?it.dimW+'mm':'')}${row('세로',it.dimD?it.dimD+'mm':'')}
+        ${row('높이',it.dimH?it.dimH+'mm':'')}${row('두께',it.dimT?it.dimT+'mm':'')}${row('롤길이',it.rollLen?it.rollLen+'m':'')}
+        ${row('개당중량',it.gramW?it.gramW+'g':'')}${row('용량',it.volume?it.volume+'ml':'')}${row('재질',it.material)}</div>`;
+    }
+    blocks+=`<div><div style="font-size:11px;font-weight:800;color:#3b7bff;margin-bottom:4px">발주·원가</div>
+      ${row('최소발주량',it.moq)}${row('리드타임',it.leadTime?it.leadTime+'일':'')}${row('규격',it.sp)}
+      ${row('바코드',it.barcode)}${row('표준단가',it.price?fmt(it.price)+'원':'')}${row('면·과세',it.tax)}${row('거래처',it.su)}${row('안전재고',fmt(it.safetyStock||0))}</div>`;
+    const extra=[row('원료원산지',it.rawOrigin),row('제조사',it.maker),row('알레르기',it.allergy),row('비고',it.memo)].join('');
+    if(extra.replace(/\s/g,''))
+      blocks+=`<div><div style="font-size:11px;font-weight:800;color:#3b7bff;margin-bottom:4px">추가 정보</div>${extra}</div>`;
+    return `<tr><td colspan="9" style="padding:0;background:#f8fafc">
+      <div style="padding:14px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px">${blocks}</div>
+    </td></tr>`;
+  }
+
   const rows=vis.length===0
-    ?`<tr><td colspan="11" style="padding:32px;text-align:center;color:#8492a6">등록된 품목이 없습니다.</td></tr>`
-    :vis.map(it=>`
-      <tr style="${!it.on?'opacity:.5;background:#fafafa':''}">
+    ?`<tr><td colspan="9" style="padding:32px;text-align:center;color:#8492a6">등록된 품목이 없습니다.</td></tr>`
+    :vis.map(it=>{
+      const open=expandedItem===it.id;
+      const main=`<tr style="${!it.on?'opacity:.5;background:#fafafa':''}${open?'background:#eff6ff':''}">
+        <td style="text-align:center"><button onclick="toggleItemDetail('${it.id}')" style="border:none;background:none;cursor:pointer;color:#3b7bff;font-size:13px">${open?'▼':'▸'}</button></td>
         <td><span class="td-code">${it.id}</span></td>
-        <td>${pill(it.c1)}</td>
-        <td style="color:#8492a6">${it.c2}</td>
+        <td>${pill(it.field||it.c1)}</td>
+        <td style="color:#8492a6">${it.mid||it.c2||''}</td>
         <td><strong>${it.nm}</strong></td>
-        <td style="color:#8492a6;font-size:11px">${it.sp}</td>
-        <td>${it.ut}</td>
-        <td>${it.su}</td>
-        <td style="font-family:'Courier New',monospace;text-align:right">${fmt(it.safetyStock)}</td>
-        <td><label class="toggle"><input type="checkbox" ${it.on?'checked':''} onchange="toggleItem('${it.id}',this.checked)"><div class="toggle-track"><div class="toggle-thumb"></div></div><span class="toggle-label">${it.on?'사용':'비사용'}</span></label></td>
-        <td>${canEdit()?`<button class="btn btn-sm" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;white-space:nowrap" onclick="openEditItemModal('${it.id}')">✏ 수정</button>`:''}</td>
-        <td>${canEdit()?`<button class="btn btn-danger btn-sm" onclick="deleteItem('${it.id}')" title="품목 삭제">🗑</button>`:''}</td>
-      </tr>`).join('');
+        <td style="color:#8492a6;font-size:11px">${it.sp||''}</td>
+        <td>${it.ut||''}</td>
+        <td style="text-align:right;font-family:'Courier New',monospace">${it.price?fmt(it.price):'-'}</td>
+        <td><label class="toggle"><input type="checkbox" ${it.on?'checked':''} onchange="toggleItem('${it.id}',this.checked)"><div class="toggle-track"><div class="toggle-thumb"></div></div></label>
+          ${canEdit()?`<button class="btn btn-sm" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;margin-left:4px" onclick="openEditItemModal('${it.id}')">✏</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteItem('${it.id}')" title="삭제">🗑</button>`:''}</td>
+      </tr>`;
+      return main + (open?detailRow(it):'');
+    }).join('');
 
   return`
     <div class="cat-tabs">${catTabs}</div>
@@ -1033,15 +1137,16 @@ function renderItems(){
         ${canEdit()?`<button class="btn btn-sm" style="background:#fef2f2;color:#ef4444;border:1px solid #fecaca" onclick="deleteAllItems()">🗑 전체 삭제</button>`:''}
       </div>
     </div>
+    <div style="font-size:11px;color:#8492a6;margin-bottom:8px">▸ 버튼을 누르면 해당 품목의 전체 등록 정보가 펼쳐집니다.</div>
     <div class="card"><div class="tbl-wrap">
       <table><thead><tr>
-        <th>품목코드</th><th>분류1</th><th>분류2</th><th>제품명</th>
-        <th>규격</th><th>단위</th><th>거래처</th><th style="text-align:right">안전재고</th><th>운영</th>
-        <th style="text-align:center">${canEdit()?'수정':''}</th>
-        <th style="text-align:center">${canEdit()?'삭제':''}</th>
+        <th style="width:36px"></th><th>품목코드</th><th>분야</th><th>중분류</th><th>제품명</th>
+        <th>규격</th><th>단위</th><th style="text-align:right">표준단가</th>
+        <th style="text-align:center">운영·관리</th>
       </tr></thead><tbody>${rows}</tbody></table>
     </div></div>`;
 }
+
 
 // 🔥 사용/비사용 토글 시 DB 업데이트
 async function toggleItem(id,val){
@@ -1061,7 +1166,7 @@ function toggleShowInactive(v){showInactive=v;renderContent()}
 function openEditItemModal(id){
   if(!canEdit()){showToast('편집 권한이 없습니다.','#ef4444');return}
   const it=ITEMS.find(i=>i.id===id);if(!it)return;
-  const c1opts=['원자재','부자재','원육','제품','반제품','소모품'];
+  const clsInfo=[it.field||it.c1, it.big||'', it.mid||'', it.sml||''].filter(Boolean).join(' › ');
   document.getElementById('modal-root').innerHTML=`
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
       <div class="modal-box">
@@ -1070,18 +1175,15 @@ function openEditItemModal(id){
           <div class="form-row">
             <label>품목코드</label>
             <input type="text" value="${it.id}" disabled style="background:#f8fafc;color:#8492a6;cursor:not-allowed">
-            <div style="font-size:11px;color:#8492a6;margin-top:3px">품목코드는 변경할 수 없습니다.</div>
+            <div style="font-size:11px;color:#8492a6;margin-top:3px">품목코드·분류는 변경할 수 없습니다 (채번 규칙). 변경이 필요하면 신규 등록하세요.</div>
           </div>
-          <div class="form-grid">
-            <div class="form-row"><label>분류1</label>
-              <select id="ei-c1">${c1opts.map(o=>`<option ${it.c1===o?'selected':''}>${o}</option>`).join('')}</select>
-            </div>
-            <div class="form-row"><label>분류2</label><input type="text" id="ei-c2" value="${it.c2||''}"></div>
+          <div class="form-row"><label>분류</label>
+            <input type="text" value="${clsInfo}" disabled style="background:#f8fafc;color:#8492a6;cursor:not-allowed">
           </div>
           <div class="form-row"><label>제품명 *</label><input type="text" id="ei-nm" value="${it.nm}"></div>
           <div class="form-row"><label>규격</label><input type="text" id="ei-sp" value="${it.sp||''}"></div>
           <div class="form-grid">
-            <div class="form-row"><label>단위</label><input type="text" id="ei-ut" value="${it.ut||'EA'}"></div>
+            <div class="form-row"><label>단위</label><input type="text" id="ei-ut" value="${it.ut||'ea'}"></div>
             <div class="form-row"><label>거래처</label><input type="text" id="ei-su" value="${it.su||''}"></div>
           </div>
           <div class="form-row"><label>안전재고</label><input type="number" id="ei-ss" value="${it.safetyStock||0}"></div>
@@ -1099,11 +1201,9 @@ async function saveEditItem(id){
   const nm=document.getElementById('ei-nm').value.trim();
   if(!nm){alert('제품명을 입력하세요.');return}
   const updated={
-    c1:document.getElementById('ei-c1').value,
-    c2:document.getElementById('ei-c2').value.trim(),
     nm,
     sp:document.getElementById('ei-sp').value.trim(),
-    ut:document.getElementById('ei-ut').value.trim()||'EA',
+    ut:document.getElementById('ei-ut').value.trim()||'ea',
     su:document.getElementById('ei-su').value.trim(),
     safetyStock:Number(document.getElementById('ei-ss').value)||0,
   };
@@ -1175,9 +1275,9 @@ function renderTxn(){
   }
 
   // ── 카테고리 탭 (전체 제외) ──
-  const TXN_CATS=['원자재','부자재','원육','제품'];
-  if(!TXN_CATS.includes(txnCatFilter)) txnCatFilter='원자재';
-  const baseItems=sortItems(ITEMS.filter(i=>i.on&&i.c1===txnCatFilter));
+  const TXN_CATS=['상품','부자재'];
+  if(!TXN_CATS.includes(txnCatFilter)) txnCatFilter='상품';
+  const baseItems=sortItems(ITEMS.filter(i=>i.on&&itemField(i)===txnCatFilter));
 
   const sheetDay=TXN_SHEET[date]||{};
   const savedCnt=Object.values(sheetDay).filter(c=>(c.in||0)+(c.out||0)+(c.scrap||0)+(c.adj||0)!==0).length;
@@ -1187,7 +1287,7 @@ function renderTxn(){
   const mm=String(Math.floor((diff%3600000)/60000)).padStart(2,'0');
 
   const catTabsHtml=TXN_CATS.map(c=>{
-    const cnt=ITEMS.filter(i=>i.on&&i.c1===c).length;
+    const cnt=ITEMS.filter(i=>i.on&&itemField(i)===c).length;
     return`<button class="cat-tab${c===txnCatFilter?' sel-'+c:''}" onclick="setCatFilter('${c}')">${c} <span style="font-size:10px;opacity:.7">(${cnt})</span></button>`;
   }).join('');
 
@@ -1196,17 +1296,15 @@ function renderTxn(){
     <button class="btn btn-save btn-sm" onclick="saveSheet()">&#x1F4BE; 수불 내역 저장</button></div>`:'';
 
   // ── 카테고리별 lot 컬럼 설정 ──
-  const hasExpiry = txnCatFilter !== '부자재';
-  const hasLotNo  = txnCatFilter === '원육';
+  const hasExpiry = txnCatFilter === '상품'; // 상품만 소비기한 관리
+  const hasLotNo  = false;                    // 이력번호 현재 미사용
   const lotColCnt = (hasExpiry?1:0) + (hasLotNo?1:0);
   const totalCols = 6 + lotColCnt + 1 + 1 + 3 + 1 + 1;
 
   const expiryColTh = hasExpiry ? `<th style="background:#f5f0ff;color:#7e22ce;min-width:115px;text-align:center;font-size:11px;font-weight:600">&#x1F4C5; 소비기한<br><span style="font-size:9px;font-weight:400">(출고 중)</span></th>` : '';
   const lotNoColTh  = hasLotNo  ? `<th style="background:#f5f0ff;color:#1d4ed8;min-width:135px;text-align:center;font-size:11px;font-weight:600">&#x1F522; 이력번호<br><span style="font-size:9px;font-weight:400">(출고 중)</span></th>` : '';
 
-  let inThLabel='&#x1F4E6; 입고';
-  if(hasExpiry && hasLotNo) inThLabel='&#x1F4E6; 입고<br><span style="font-size:9px;font-weight:400;opacity:.85">&#x2193;소비기한 &nbsp; &#x2193;이력번호</span>';
-  else if(hasExpiry)        inThLabel='&#x1F4E6; 입고<br><span style="font-size:9px;font-weight:400;opacity:.85">&#x2193; 입고 소비기한 입력</span>';
+  let inThLabel='&#x1F4E6; 입고<br><span style="font-size:9px;font-weight:400;opacity:.85">입고 관리에서 입력</span>';
 
   const rows=baseItems.map(it=>{
     const cell   = sheetDay[it.id]||{};
@@ -1261,10 +1359,10 @@ function renderTxn(){
     return`
       <tr id="row-${it.id}">
         <td class="td-info"><span class="td-code">${it.id}</span></td>
-        <td class="td-info">${pill(it.c1)}</td>
-        <td class="td-info" style="color:#8492a6;font-size:11px">${it.c2}</td>
+        <td class="td-info">${pill(itemField(it))}</td>
+        <td class="td-info" style="color:#8492a6;font-size:11px">${it.mid||it.c2||''}</td>
         <td class="td-info" style="font-weight:600;min-width:120px">${it.nm}</td>
-        <td class="td-info" style="color:#8492a6;font-size:11px">${it.sp}</td>
+        <td class="td-info" style="color:#8492a6;font-size:11px">${it.sp||''}</td>
         <td class="td-info" style="color:#8492a6;border-right:2px solid #e4e9f0">${it.ut}</td>
         ${expiryTd}${lotNoTd}
         <td class="td-prev">${fmt(prevQ)}</td>
@@ -1309,8 +1407,8 @@ function renderTxn(){
             </tr>
             <tr class="col-row">
               <th class="th-info" style="text-align:left;min-width:75px">품목코드</th>
-              <th class="th-info" style="text-align:left;min-width:58px">분류1</th>
-              <th class="th-info" style="text-align:left;min-width:65px">분류2</th>
+              <th class="th-info" style="text-align:left;min-width:58px">분야</th>
+              <th class="th-info" style="text-align:left;min-width:65px">중분류</th>
               <th class="th-info" style="text-align:left;min-width:120px">제품명</th>
               <th class="th-info" style="text-align:left;min-width:85px">규격</th>
               <th class="th-info" style="text-align:left;min-width:38px;border-right:2px solid #e4e9f0">단위</th>
@@ -1331,7 +1429,7 @@ function renderTxn(){
     <div style="font-size:11px;color:#8492a6;line-height:1.9">
       당일재고 = 전일재고 + 입고 &#x2212; 출고 &#x2212; 폐기 &#xB1; 재고조정 &nbsp;|&nbsp;
       <span style="color:#7e22ce">&#x25A0;</span> 입고 소비기한: 수량 아래 날짜 입력 &#x2192; 저장 시 자동 등록
-      ${txnCatFilter==='원육'?'&nbsp;|&nbsp;<span style="color:#1d4ed8">&#x25A0;</span> 이력번호: 12자리 숫자 입력':''}
+
     </div>`;
 }
 
@@ -1424,7 +1522,7 @@ async function saveSheet() {
     });
 
     // ④ 묶음(Lot) 처리
-    if(needsLot(it.c1)){
+    if(itemNeedsLot(it)){
       // 입고: 소비기한 정보가 있을 때만 lot 생성 (과거·오늘 모두 적용)
       if(inV > 0){
         const pending = pendingLots[it.id] || {};
@@ -1481,7 +1579,7 @@ async function saveSheet() {
 ══════════════════════════════ */
 function openPrintPreview(){
   const date=txnDate;
-  const baseItems=ITEMS.filter(i=>i.on&&(txnCatFilter==='전체'||i.c1===txnCatFilter));
+  const baseItems=ITEMS.filter(i=>i.on&&(txnCatFilter==='전체'||itemField(i)===txnCatFilter));
   if(baseItems.length===0){showToast('인쇄할 품목이 없습니다.','#f59e0b');return}
   const groups={};baseItems.forEach(it=>{if(!groups[it.c1])groups[it.c1]=[];groups[it.c1].push(it)});
   let tbl='';
@@ -1554,7 +1652,7 @@ function renderInventory(){
       const safety   = getEffectiveSafety(it);
       const warn     = stock<safety;
       const expDays  = calcExpectedDays(it.id,it.c1,curFactory);
-      const hasLot   = needsLot(it.c1);
+      const hasLot   = itemNeedsLot(it);
       const activeLots = getActiveLots(it.id,curFactory);
 
       // lot 등록 창고재고 합산 (현재 공장 기준)
@@ -1604,10 +1702,10 @@ function renderInventory(){
 
       const mainRow=`<tr>
         <td><span class="td-code">${it.id}</span></td>
-        <td>${pill(it.c1)}</td>
-        <td style="color:#8492a6">${it.c2}</td>
+        <td>${pill(itemField(it))}</td>
+        <td style="color:#8492a6">${it.mid||it.c2||''}</td>
         <td>${it.nm}</td>
-        <td style="color:#8492a6;font-size:11px">${it.sp}</td>
+        <td style="color:#8492a6;font-size:11px">${it.sp||''}</td>
         <td>${it.ut}</td>
         ${lotStockTd}
         <td style="font-family:'Courier New',monospace;font-weight:700;text-align:right;color:${warn?'#ef4444':'#1e293b'}">${fmt(stock)}</td>
@@ -1694,7 +1792,7 @@ function renderInventory(){
     </div>
     <div class="card"><div class="tbl-wrap">
       <table><thead><tr>
-        <th>품목코드</th><th>분류1</th><th>분류2</th><th>제품명</th>
+        <th>품목코드</th><th>분야</th><th>중분류</th><th>제품명</th>
         <th>규격</th><th>단위</th>
         <th style="text-align:right;color:#7e22ce">Lot 재고<br><span style="font-size:9px;font-weight:400;color:#a855f7">총입고 / 사용량 / 재고량</span></th>
         <th style="text-align:right">현재고<br><span style="font-size:9px;font-weight:400">수불 기준</span></th>
@@ -1733,8 +1831,10 @@ function renderLedger(){
   }
   if(!ledgerDateTo) ledgerDateTo=todayStr();
 
-  const LEDGER_CATS=['전체','원자재','부자재','원육','제품'];
-  const LOT_CATS_SET=new Set(['원자재','원육','제품']);
+  const LEDGER_CATS=['전체','상품','부자재'];
+  if(!LEDGER_CATS.includes(ledgerCatFilter)) ledgerCatFilter='전체';
+  // lot(소비기한) 관리 대상 = 상품(관리함). 판정은 품목 기준
+  const isLotItem=it=>itemNeedsLot(it);
   const today=todayStr();
 
   // 오늘 출고/폐기 발생 품목 — 외부 스코프에서 선언해야 buildNonLotRows에서도 참조 가능
@@ -1742,12 +1842,12 @@ function renderLedger(){
     TXN_LOG.filter(t=>t.dt===today&&(t.tp==='출고'||t.tp==='폐기')&&(curFactory==='통합보기'||!t.factory||t.factory===curFactory)).map(t=>t.iid)
   );
 
-  // 탭 카운트: 수불 이력 있는 품목 수
+  // 탭 카운트: 수불 이력 있는 품목 수 (분야 기준)
   const catCountMap={};
   LEDGER_CATS.forEach(c=>{
     if(c==='전체') catCountMap[c]=new Set(TXN_LOG.map(t=>t.iid)).size;
     else catCountMap[c]=new Set(
-      TXN_LOG.filter(t=>{const it=ITEMS.find(i=>i.id===t.iid);return it&&it.c1===c;}).map(t=>t.iid)
+      TXN_LOG.filter(t=>{const it=ITEMS.find(i=>i.id===t.iid);return it&&itemField(it)===c;}).map(t=>t.iid)
     ).size;
   });
   const catTabs=LEDGER_CATS.map(c=>`
@@ -1756,13 +1856,13 @@ function renderLedger(){
       style="${c===ledgerCatFilter&&c==='전체'?'background:#1e2535;color:#fff;border-color:#1e2535':''}">
       ${c} <span style="font-size:10px;opacity:.75">(${catCountMap[c]})</span></button>`).join('');
 
-  // ── Lot 행: 원자재·원육·제품 ──
+  // ── Lot 행: 상품(소비기한 관리) ──
   function buildLotRows(){
     let lotList=LOTS.filter(l=>{
       const it=ITEMS.find(i=>i.id===l.itemId);
-      if(!it||!LOT_CATS_SET.has(it.c1))return false;
+      if(!it||!isLotItem(it))return false;
       if(curFactory!=='통합보기'&&l.factory&&l.factory!==curFactory)return false;
-      if(ledgerCatFilter!=='전체'&&it.c1!==ledgerCatFilter)return false;
+      if(ledgerCatFilter!=='전체'&&itemField(it)!==ledgerCatFilter)return false;
       if(ledgerFilter.iid&&l.itemId!==ledgerFilter.iid)return false;
       if(ledgerDateTo&&l.inDate>ledgerDateTo)return false;
       const rem=l.remainQty||0;
@@ -1782,9 +1882,9 @@ function renderLedger(){
 
     // 재고 있는 품목 기준으로 대상 품목 목록 생성 (거래 없어도 포함)
     const candidateItems=ITEMS.filter(i=>{
-      if(!LOT_CATS_SET.has(i.c1))return false;
+      if(!isLotItem(i))return false;
       if(itemsWithActiveLots.has(i.id))return false;
-      if(ledgerCatFilter!=='전체'&&i.c1!==ledgerCatFilter)return false;
+      if(ledgerCatFilter!=='전체'&&itemField(i)!==ledgerCatFilter)return false;
       if(ledgerFilter.iid&&i.id!==ledgerFilter.iid)return false;
       const stock=getTodayStock(i.id,today);
       return stock>0||todayTxnItems.has(i.id);
@@ -1824,8 +1924,8 @@ function renderLedger(){
       const rem=l.remainQty||0;
       return`<tr${rem<=0?' style="background:#fff8f8"':'' }>
         <td style="text-align:center;color:#64748b;font-size:12px;white-space:nowrap">${fmtDate(l.inDate)}</td>
-        <td>${pill(it.c1||'')}</td>
-        <td style="color:#8492a6;font-size:11px">${it.c2||''}</td>
+        <td>${pill(itemField(it))}</td>
+        <td style="color:#8492a6;font-size:11px">${it.mid||it.c2||''}</td>
         <td style="color:#8492a6;font-size:11px">${it.ut||''}</td>
         <td style="font-weight:600">${it.nm||''}</td>
         <td style="padding:4px 8px;vertical-align:middle">
@@ -1833,9 +1933,6 @@ function renderLedger(){
             ?`<div style="font-size:11px;font-weight:700;color:#1e293b;white-space:nowrap">${fmtDate(l.expiry)}</div>
                <div style="font-size:10px;font-weight:700;color:${dc}">${dLabel}</div>`
             :'<span style="font-size:10px;color:#d1d5db">미등록</span>'}
-        </td>
-        <td style="padding:4px 8px;font-family:'Courier New',monospace;font-size:11px;font-weight:700;color:#1d4ed8">
-          ${needsLotNo(it.c1)?l.lotNo||'<span style="color:#d1d5db">미등록</span>':'<span style="color:#e4e9f0">-</span>'}
         </td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:#166534">${fmt(l.inQty||0)}</td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:${used>0?'#be185d':'#8492a6'}">${used>0?fmt(used):''}</td>
@@ -1851,12 +1948,11 @@ function renderLedger(){
       const hasRangeTxn=(a.in+a.out+a.scrap+Math.abs(a.adj))>0;
       return`<tr style="background:#fffef5">
         <td style="text-align:center;color:#8492a6;font-size:11px">누적</td>
-        <td>${it?pill(it.c1):''}</td>
-        <td style="color:#8492a6;font-size:11px">${it?it.c2:''}</td>
+        <td>${it?pill(itemField(it)):''}</td>
+        <td style="color:#8492a6;font-size:11px">${it?(it.mid||it.c2||''):''}</td>
         <td style="color:#8492a6;font-size:11px">${it?it.ut:''}</td>
         <td style="font-weight:600">${iname(a.iid)}</td>
         <td style="text-align:center;font-size:10px;color:#f59e0b">소비기한 미등록</td>
-        <td style="text-align:center;color:#d1d5db">-</td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:#166534">${hasRangeTxn&&a.in>0?fmt(a.in):''}</td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:#be185d">${hasRangeTxn&&(a.out+a.scrap)>0?fmt(a.out+a.scrap):''}</td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:${stock<=0?'#ef4444':'#7e22ce'}">${fmt(stock)}</td>
@@ -1872,8 +1968,8 @@ function renderLedger(){
   function buildNonLotRows(){
     // 재고 있는 부자재 품목 전체를 기준으로 (거래 없어도 포함)
     const candidateItems=ITEMS.filter(i=>{
-      if(LOT_CATS_SET.has(i.c1))return false;
-      if(ledgerCatFilter!=='전체'&&i.c1!==ledgerCatFilter)return false;
+      if(isLotItem(i))return false;
+      if(ledgerCatFilter!=='전체'&&itemField(i)!==ledgerCatFilter)return false;
       if(ledgerFilter.iid&&i.id!==ledgerFilter.iid)return false;
       const stock=getTodayStock(i.id,today);
       return stock>0||todayTxnItems.has(i.id);
@@ -1909,11 +2005,10 @@ function renderLedger(){
       const adjNote=a.adj!==0?`<span style="font-size:10px;padding:1px 5px;background:#fef9c3;color:#a16207;border-radius:4px">조정 ${a.adj>0?'+':''}${fmt(a.adj)}</span>`:'';
       return`<tr>
         <td style="text-align:center;color:#8492a6;font-size:11px">누적</td>
-        <td>${pill(it.c1)}</td>
-        <td style="color:#8492a6;font-size:11px">${it.c2||''}</td>
+        <td>${pill(itemField(it))}</td>
+        <td style="color:#8492a6;font-size:11px">${it.mid||it.c2||''}</td>
         <td style="color:#8492a6;font-size:11px">${it.ut||''}</td>
         <td style="font-weight:600">${it.nm||''}</td>
-        <td style="color:#d1d5db;text-align:center">-</td>
         <td style="color:#d1d5db;text-align:center">-</td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:#166534">${hasRangeTxn&&a.in>0?fmt(a.in):''}</td>
         <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:#be185d">${hasRangeTxn&&(a.out+a.scrap)>0?fmt(a.out+a.scrap):''}</td>
@@ -1925,15 +2020,15 @@ function renderLedger(){
     return{html,cnt:sortedItems.length};
   }
 
-  const showLot   = ledgerCatFilter==='전체'||LOT_CATS_SET.has(ledgerCatFilter);
+  const showLot   = ledgerCatFilter==='전체'||ledgerCatFilter==='상품';
   const showNonLot= ledgerCatFilter==='전체'||ledgerCatFilter==='부자재';
   const lotResult   = showLot   ? buildLotRows()    : {html:'',cnt:0};
   const nonLotResult= showNonLot? buildNonLotRows() : {html:'',cnt:0};
   const totalCnt=lotResult.cnt+nonLotResult.cnt;
   const allRows=(lotResult.html+nonLotResult.html)||
-    `<tr><td colspan="12" style="padding:32px;text-align:center;color:#8492a6">조회된 데이터가 없습니다.</td></tr>`;
+    `<tr><td colspan="11" style="padding:32px;text-align:center;color:#8492a6">조회된 데이터가 없습니다.</td></tr>`;
 
-  const filteredItems=ledgerCatFilter==='전체'?sortItems(ITEMS):sortItems(ITEMS.filter(i=>i.c1===ledgerCatFilter));
+  const filteredItems=ledgerCatFilter==='전체'?sortItems(ITEMS):sortItems(ITEMS.filter(i=>itemField(i)===ledgerCatFilter));
   const itemOpts=filteredItems.map(i=>`<option value="${i.id}" ${ledgerFilter.iid===i.id?'selected':''} >${i.nm}</option>`).join('');
 
   return`
@@ -1959,12 +2054,11 @@ function renderLedger(){
       <table><thead>
         <tr style="background:#f8fafc">
           <th rowspan="2" style="text-align:center;vertical-align:middle;white-space:nowrap;min-width:80px">입고일/일자</th>
-          <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:60px">분류1</th>
-          <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:70px">분류2</th>
+          <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:60px">분야</th>
+          <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:70px">중분류</th>
           <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:40px">단위</th>
           <th rowspan="2" style="vertical-align:middle;min-width:150px">제품명</th>
           <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:115px;background:#f5f0ff;color:#7e22ce">소비기한<br><span style="font-size:9px;font-weight:400">(D-일수)</span></th>
-          <th rowspan="2" style="text-align:center;vertical-align:middle;min-width:120px;background:#eff6ff;color:#1d4ed8">이력번호<br><span style="font-size:9px;font-weight:400">(원육)</span></th>
           <th colspan="3" style="text-align:center;background:#f0fdf4;color:#166534;border-bottom:1px solid #e4e9f0">수량</th>
           <th rowspan="2" style="vertical-align:middle;min-width:65px">재고조정</th>
           <th rowspan="2" style="vertical-align:middle;min-width:55px">담당자</th>
@@ -1977,7 +2071,7 @@ function renderLedger(){
       </thead><tbody>${allRows}</tbody></table>
     </div></div>
     <div style="font-size:11px;color:#8492a6;margin-top:8px">
-      ■ 원자재·원육·제품: Lot 단위 (소비기한별 분리) &nbsp;|&nbsp;
+      ■ 상품: Lot 단위 (소비기한별 분리) &nbsp;|&nbsp;
       ■ 부자재: 날짜별 수불 &nbsp;|&nbsp;
       ■ 재고 소진: 오늘 발생 시 당일만 표시, 내일부터 자동 제외
     </div>`;
@@ -1987,15 +2081,15 @@ function printLedger(){
   if(!ledgerDateFrom){const n=new Date();ledgerDateFrom=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-01`;}
   if(!ledgerDateTo) ledgerDateTo=todayStr();
 
-  const LOT_CATS_SET=new Set(['원자재','원육','제품']);
+  const isLotItem=it=>itemNeedsLot(it);
   const today=todayStr();
 
   // Lot 행
   let lotList=LOTS.filter(l=>{
     const it=ITEMS.find(i=>i.id===l.itemId);
     if(!it)return false;
-    if(!LOT_CATS_SET.has(it.c1))return false;
-    if(ledgerCatFilter!=='전체'&&it.c1!==ledgerCatFilter)return false;
+    if(!isLotItem(it))return false;
+    if(ledgerCatFilter!=='전체'&&itemField(it)!==ledgerCatFilter)return false;
     if(ledgerFilter.iid&&l.itemId!==ledgerFilter.iid)return false;
     if(ledgerDateTo&&l.inDate>ledgerDateTo)return false;
     if((l.remainQty||0)<=0)return false;
@@ -2011,8 +2105,8 @@ function printLedger(){
   // 부자재 행
   const filtered2=[...TXN_LOG].filter(t=>{
     const it=ITEMS.find(i=>i.id===t.iid);
-    if(!it||LOT_CATS_SET.has(it.c1))return false;
-    if(ledgerCatFilter!=='전체'&&it.c1!==ledgerCatFilter)return false;
+    if(!it||isLotItem(it))return false;
+    if(ledgerCatFilter!=='전체'&&itemField(it)!==ledgerCatFilter)return false;
     if(ledgerFilter.iid&&t.iid!==ledgerFilter.iid)return false;
     if(ledgerDateFrom&&t.dt<ledgerDateFrom)return false;
     if(ledgerDateTo&&t.dt>ledgerDateTo)return false;
@@ -2029,7 +2123,7 @@ function printLedger(){
     if(t.mg) aggMap2[key].mg=t.mg;
   });
   const balMap2={};
-  ITEMS.filter(i=>!LOT_CATS_SET.has(i.c1)).forEach(it=>{balMap2[it.id]=calcStockUpto(it.id,ledgerDateFrom||today)});
+  ITEMS.filter(i=>!isLotItem(i)).forEach(it=>{balMap2[it.id]=calcStockUpto(it.id,ledgerDateFrom||today)});
   const aggList2=Object.values(aggMap2).sort((a,b)=>a.dt.localeCompare(b.dt)||a.iid.localeCompare(b.iid));
   const finalBal2={...balMap2};
   aggList2.forEach(a=>{finalBal2[a.iid]=(finalBal2[a.iid]||0)+a.in-a.out-a.scrap+a.adj});
@@ -2046,10 +2140,9 @@ function printLedger(){
     const dLabel=d===null?'':d<0?'기한초과':`D-${d}`;
     return`<tr>
       <td style="text-align:center">${fmtDate(l.inDate)}</td>
-      <td>${it.c1||''}</td><td>${it.c2||''}</td><td>${it.ut||''}</td>
+      <td>${itemField(it)}</td><td>${it.mid||it.c2||''}</td><td>${it.ut||''}</td>
       <td style="font-weight:600">${it.nm||''}</td>
       <td>${fmtDate(l.expiry)}<br><span style="font-size:9px">${dLabel}</span></td>
-      <td style="font-family:Courier New,monospace">${needsLotNo(it.c1)?l.lotNo||'-':'-'}</td>
       <td style="text-align:right;font-family:Courier New,monospace;color:#166534">${fmt(l.inQty||0)}</td>
       <td style="text-align:right;font-family:Courier New,monospace;color:#be185d">${usedQty>0?fmt(usedQty):''}</td>
       <td style="text-align:right;font-family:Courier New,monospace;font-weight:700">${fmt(l.remainQty||0)}</td>
@@ -2064,9 +2157,9 @@ function printLedger(){
     const it=ITEMS.find(i=>i.id===a.iid);
     return`<tr>
       <td style="text-align:center">${a.dt}</td>
-      <td>${it?it.c1:''}</td><td>${it?it.c2:''}</td><td>${it?it.ut:''}</td>
+      <td>${it?itemField(it):''}</td><td>${it?(it.mid||it.c2||''):''}</td><td>${it?it.ut:''}</td>
       <td style="font-weight:600">${iname(a.iid)}</td>
-      <td>-</td><td>-</td>
+      <td>-</td>
       <td style="text-align:right;font-family:Courier New,monospace;color:#166534">${a.in>0?fmt(a.in):''}</td>
       <td style="text-align:right;font-family:Courier New,monospace;color:#be185d">${a.out>0?fmt(a.out):''}</td>
       <td style="text-align:right;font-family:Courier New,monospace;font-weight:700;color:${n<=0?'#dc2626':'#1e293b'}">${fmt(n)}</td>
@@ -2116,12 +2209,11 @@ function printLedger(){
       <thead>
         <tr>
           <th rowspan="2" style="width:68px;text-align:center;vertical-align:middle">입고일/일자</th>
-          <th rowspan="2" style="width:45px;vertical-align:middle">분류1</th>
-          <th rowspan="2" style="width:55px;vertical-align:middle">분류2</th>
+          <th rowspan="2" style="width:45px;vertical-align:middle">분야</th>
+          <th rowspan="2" style="width:55px;vertical-align:middle">중분류</th>
           <th rowspan="2" style="width:32px;vertical-align:middle">단위</th>
           <th rowspan="2" style="vertical-align:middle">제품명</th>
           <th rowspan="2" style="width:85px;vertical-align:middle">소비기한</th>
-          <th rowspan="2" style="width:100px;vertical-align:middle">이력번호</th>
           <th colspan="3" style="text-align:center">수량</th>
           <th rowspan="2" style="width:60px;vertical-align:middle">재고조정</th>
           <th rowspan="2" style="width:45px;vertical-align:middle">담당자</th>
@@ -2140,7 +2232,7 @@ function printLedger(){
       <div class="box"><div class="lbl">결 재</div><div class="sp"></div></div>
     </div>
     <div class="ft">
-      <span>* 재고 소진 품목 자동 제외 &nbsp;|&nbsp; 원자재·원육·제품: Lot 단위 &nbsp;|&nbsp; 부자재: 날짜별</span>
+      <span>* 재고 소진 품목 자동 제외 &nbsp;|&nbsp; 상품: Lot 단위 &nbsp;|&nbsp; 부자재: 날짜별</span>
       <span>총 ${totalCnt}건</span>
     </div>`;
 
@@ -2366,14 +2458,15 @@ async function transferMaster(){
    입고 관리
 ══════════════════════════════ */
 function renderInbound(){
-  const IB_CATS=['전체','원자재','부자재','원육','제품'];
+  const IB_CATS=['전체','상품','부자재'];
+  if(!IB_CATS.includes(inboundCatFilter)) inboundCatFilter='전체';
 
   // 탭별 카운트
   const catCounts={};
   IB_CATS.forEach(c=>{
     catCounts[c]=c==='전체'
       ? inboundRows.length
-      : inboundRows.filter(r=>{const it=ITEMS.find(i=>i.id===r.itemId);return it&&it.c1===c;}).length;
+      : inboundRows.filter(r=>{const it=ITEMS.find(i=>i.id===r.itemId);return it&&itemField(it)===c;}).length;
   });
 
   const catTabs=IB_CATS.map(c=>`
@@ -2385,7 +2478,7 @@ function renderInbound(){
   // 현재 탭 기준 필터 + 분류1→제품명 정렬
   const filtered=inboundCatFilter==='전체'
     ? inboundRows
-    : inboundRows.filter(r=>{const it=ITEMS.find(i=>i.id===r.itemId);return it&&it.c1===inboundCatFilter;});
+    : inboundRows.filter(r=>{const it=ITEMS.find(i=>i.id===r.itemId);return it&&itemField(it)===inboundCatFilter;});
   const rows=[...filtered].sort((a,b)=>{
     const ia=ITEMS.find(i=>i.id===a.itemId)||{};
     const ib=ITEMS.find(i=>i.id===b.itemId)||{};
@@ -2395,32 +2488,30 @@ function renderInbound(){
   });
 
   const thead=`<thead><tr style="background:#f8fafc">
-    <th style="min-width:85px">품목코드</th>
-    <th style="min-width:65px">분류1</th>
-    <th style="min-width:75px">분류2</th>
+    <th style="min-width:95px">품목코드</th>
+    <th style="min-width:60px">분야</th>
+    <th style="min-width:95px">중분류</th>
     <th style="min-width:160px">제품명</th>
     <th style="min-width:90px">규격</th>
     <th style="min-width:45px">단위</th>
     <th style="min-width:90px">거래처</th>
     <th style="min-width:130px;background:#f5f0ff;color:#7e22ce">소비기한</th>
-    <th style="min-width:145px;background:#eff6ff;color:#1d4ed8">이력번호</th>
     <th style="min-width:110px;background:#f0fdf4;color:#166534">입고수량</th>
     <th style="min-width:70px"></th>
   </tr></thead>`;
 
   const tbody=rows.length===0
-    ?`<tbody><tr><td colspan="11" style="padding:40px;text-align:center;color:#8492a6">
+    ?`<tbody><tr><td colspan="10" style="padding:40px;text-align:center;color:#8492a6">
         ${inboundRows.length===0
           ? '[+ 품목 추가] 버튼을 클릭하거나 날짜를 선택해 기존 입고 데이터를 불러오세요.'
           : `[${inboundCatFilter}] 분류에 해당하는 입고 품목이 없습니다.`}
       </td></tr></tbody>`
     :`<tbody>${rows.map(r=>{
       const it=ITEMS.find(i=>i.id===r.itemId)||{};
-      const hasExp = needsLot(it.c1);     // 원자재·원육·제품
-      const hasLno = needsLotNo(it.c1);   // 원육만
-      const canAdd = hasExp || hasLno;
+      const hasExp = itemNeedsLot(it);    // 상품(소비기한 관리) — 부자재 제외
+      const canAdd = hasExp;
 
-      // 소비기한 셀: lot 대상만 활성
+      // 소비기한 셀: 소비기한 관리 상품만 활성
       const expiryTd = hasExp
         ?`<td style="padding:5px 8px;background:#fdf4ff">
             <input type="date" value="${r.expiry||''}"
@@ -2429,25 +2520,15 @@ function renderInbound(){
           </td>`
         :`<td style="background:#fafafa;text-align:center;color:#d1d5db;font-size:11px">-</td>`;
 
-      // 이력번호 셀: 원육만 활성
-      const lotNoTd = hasLno
-        ?`<td style="padding:5px 8px;background:#eff6ff">
-            <input type="text" maxlength="12" value="${r.lotNo||''}" placeholder="12자리 숫자"
-              style="width:100%;padding:4px 6px;border:1px solid #bfdbfe;border-radius:5px;font-size:12px;font-family:'Courier New',monospace;color:#1d4ed8;background:#eff6ff"
-              onchange="updateInboundRow('${r._rowId}','lotNo',this.value)">
-          </td>`
-        :`<td style="background:#fafafa;text-align:center;color:#d1d5db;font-size:11px">-</td>`;
-
       return`<tr id="ibrow-${r._rowId}" style="border-bottom:1px solid #f1f5f9">
         <td style="padding:8px 10px"><span class="td-code">${it.id||''}</span></td>
-        <td style="padding:8px 10px">${it.c1?pill(it.c1):''}</td>
-        <td style="padding:8px 10px;color:#8492a6;font-size:11px">${it.c2||''}</td>
+        <td style="padding:8px 10px">${pill(itemField(it))}</td>
+        <td style="padding:8px 10px;color:#8492a6;font-size:11px">${it.mid||it.c2||''}</td>
         <td style="padding:8px 10px;font-weight:600">${it.nm||''}</td>
         <td style="padding:8px 10px;color:#8492a6;font-size:11px">${it.sp||''}</td>
         <td style="padding:8px 10px">${it.ut||''}</td>
         <td style="padding:8px 10px;color:#8492a6;font-size:11px">${it.su||''}</td>
         ${expiryTd}
-        ${lotNoTd}
         <td style="padding:5px 8px;background:#f0fdf4">
           <input type="number" min="0" value="${r.qty||''}" placeholder="0"
             style="width:100%;padding:4px 6px;border:1px solid #86efac;border-radius:5px;font-size:13px;font-family:'Courier New',monospace;font-weight:700;color:#166534;background:#f0fdf4;text-align:right"
@@ -2513,15 +2594,21 @@ function loadInboundByDate(date){
   dayTxns.forEach(t=>{
     const itemLots=dayLots.filter(l=>l.itemId===t.iid);
     if(itemLots.length>0){
-      // lot 있는 경우 → lot별 행 생성
+      // lot 있는 경우 → 같은 [소비기한+이력번호] 끼리 합산하여 행 생성
+      const merged={};
       itemLots.forEach(l=>{
+        const key=`${l.expiry||''}||${l.lotNo||''}`;
+        if(!merged[key]) merged[key]={expiry:l.expiry||'',lotNo:l.lotNo||'',qty:0};
+        merged[key].qty += (l.inQty||0);
+      });
+      Object.values(merged).forEach(m=>{
         newRows.push({
           itemId:t.iid,
-          expiry:l.expiry||'',
-          lotNo:l.lotNo||'',
-          qty:l.inQty||0,
-          _rowId:`ibr-loaded-${l._docId||Date.now()}-${Math.random().toString(36).slice(2,5)}`,
-          _lotDocId:l._docId||null
+          expiry:m.expiry,
+          lotNo:m.lotNo,
+          qty:m.qty,
+          _rowId:`ibr-loaded-${t.iid}-${m.expiry}-${m.lotNo}-${Math.random().toString(36).slice(2,5)}`,
+          _lotDocId:null
         });
       });
     } else {
@@ -2562,8 +2649,8 @@ function removeInboundRow(rowId){
 }
 
 function openItemSelectModal(){
-  const IB_CATS=['원자재','부자재','원육','제품'];
-  let modalCat=inboundCatFilter;
+  const IB_CATS=['상품','부자재'];
+  let modalCat=IB_CATS.includes(inboundCatFilter)?inboundCatFilter:'상품';
 
   function buildModal(){
     const catTabs=IB_CATS.map(c=>`
@@ -2619,22 +2706,22 @@ function openItemSelectModal(){
 }
 
 function buildItemListStr(cat){
-  // 제품명 ㄱㄴㄷ 오름차순 정렬
-  const list=[...ITEMS.filter(i=>i.on&&i.c1===cat)]
+  // 분야(상품/부자재)로 필터, 제품명 ㄱㄴㄷ 오름차순 정렬
+  const list=[...ITEMS.filter(i=>i.on&&itemField(i)===cat)]
     .sort((a,b)=>(a.nm||'').localeCompare(b.nm||'','ko',{sensitivity:'base'}));
   if(!list.length) return`<div style="padding:30px;text-align:center;color:#8492a6">해당 분류에 품목이 없습니다.</div>`;
   return`
-    <div style="display:grid;grid-template-columns:80px 70px 1fr 100px 45px;gap:0;font-size:11px;font-weight:600;color:#8492a6;padding:4px 10px;border-bottom:1px solid #e4e9f0;margin-bottom:4px">
-      <span>품목코드</span><span>분류2</span><span>제품명</span><span>규격</span><span>단위</span>
+    <div style="display:grid;grid-template-columns:110px 80px 1fr 100px 45px;gap:0;font-size:11px;font-weight:600;color:#8492a6;padding:4px 10px;border-bottom:1px solid #e4e9f0;margin-bottom:4px">
+      <span>품목코드</span><span>중분류</span><span>제품명</span><span>규격</span><span>단위</span>
     </div>
     <div style="display:flex;flex-direction:column;gap:3px;max-height:430px;overflow-y:auto;padding-right:2px">
     ${list.map(it=>`
       <div onclick="selectItemForInbound('${it.id}')"
-        style="display:grid;grid-template-columns:80px 70px 1fr 100px 45px;align-items:center;gap:0;padding:9px 10px;border:1.5px solid #e4e9f0;border-radius:7px;cursor:pointer;transition:all .1s;background:#fff"
+        style="display:grid;grid-template-columns:110px 80px 1fr 100px 45px;align-items:center;gap:0;padding:9px 10px;border:1.5px solid #e4e9f0;border-radius:7px;cursor:pointer;transition:all .1s;background:#fff"
         onmouseover="this.style.borderColor='#3b7bff';this.style.background='#eff6ff'"
         onmouseout="this.style.borderColor='#e4e9f0';this.style.background='#fff'">
         <span style="font-family:'Courier New',monospace;font-size:10px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.id}</span>
-        <span style="font-size:11px;color:#8492a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.c2||''}</span>
+        <span style="font-size:11px;color:#8492a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.mid||it.c2||''}</span>
         <span style="font-weight:700;font-size:13px;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">${it.nm}</span>
         <span style="font-size:11px;color:#8492a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.sp||''}</span>
         <span style="font-size:11px;color:#8492a6;text-align:right">${it.ut||''}</span>
@@ -2658,23 +2745,27 @@ async function saveInbound(){
   const validRows=inboundRows.filter(r=>r.qty>0);
   if(validRows.length===0){showToast('입고 수량을 입력해주세요.','#f59e0b');return}
 
-  // 원육은 이력번호 필수 체크
-  for(const r of validRows){
-    const it=ITEMS.find(i=>i.id===r.itemId);
-    if(!it)continue;
-    if(needsLotNo(it.c1)&&(!r.lotNo||!/^\d{12}$/.test(r.lotNo))){
-      showToast(`[${it.nm}] 이력번호는 12자리 숫자여야 합니다.`,'#ef4444');return;
-    }
-  }
-
   const date=inboundDate;
   const batch=window.fbWriteBatch(window.db);
 
-  // ② 품목별 수량 합산
-  const byItem={};
+  // ② 품목별 → lot 정보(소비기한+이력번호) 기준으로 그룹화하여 수량 합산
+  //    같은 lot 정보면 합산, 다르면 별도 lot 생성
+  const byItem={};        // itemId → 총 입고 수량
+  const lotGroups={};     // itemId → { "expiry||lotNo": 합산수량 }
   validRows.forEach(r=>{
-    if(!byItem[r.itemId]) byItem[r.itemId]=0;
-    byItem[r.itemId]+=r.qty;
+    const it=ITEMS.find(i=>i.id===r.itemId);
+    if(!it)return;
+    byItem[r.itemId]=(byItem[r.itemId]||0)+r.qty;
+
+    // lot 관리 품목만 lot 그룹화
+    if(itemNeedsLot(it)){
+      if(!lotGroups[r.itemId]) lotGroups[r.itemId]={};
+      const lotKey=`${r.expiry||''}||${r.lotNo||''}`;
+      if(!lotGroups[r.itemId][lotKey]){
+        lotGroups[r.itemId][lotKey]={expiry:r.expiry||'',lotNo:r.lotNo||'',qty:0};
+      }
+      lotGroups[r.itemId][lotKey].qty += r.qty;
+    }
   });
 
   for(const [itemId,totalQty] of Object.entries(byItem)){
@@ -2686,26 +2777,26 @@ async function saveInbound(){
     existing.forEach(t=>{if(t._docId)batch.delete(window.fbDoc(window.db,'txns',t._docId))});
     TXN_LOG=TXN_LOG.filter(t=>!(t.dt===date&&t.iid===itemId&&t.tp==='입고'&&(!t.factory||t.factory===curFactory)));
 
-    // ④ 새 txn 레코드 생성 (합산 1건)
+    // ④ 새 txn 레코드 생성 (해당 품목 총 입고 합산 1건)
     const log={dt:date,tp:'입고',iid:itemId,qty:totalQty,nt:'입고관리',mg:curUser.name,factory:curFactory,id:`T-${Date.now()}-${itemId}-in`};
     const newRef=window.fbDoc(window.fbCollection(window.db,'txns'));
     batch.set(newRef,log);
     log._docId=newRef.id;
     TXN_LOG.push(log);
 
-    // ⑤ Lot 생성 (소비기한 있는 카테고리)
-    if(needsLot(it.c1)){
+    // ⑤ Lot 생성 — lot 정보별 그룹 합산 결과로 생성
+    if(itemNeedsLot(it)){
       // 기존 lot 삭제 (현재 공장 기준 — 중복 방지)
       const existingLots=LOTS.filter(l=>l.itemId===itemId&&l.inDate===date&&(!l.factory||l.factory===curFactory));
       existingLots.forEach(l=>{if(l._docId)batch.delete(window.fbDoc(window.db,'lots',l._docId))});
       LOTS=LOTS.filter(l=>!(l.itemId===itemId&&l.inDate===date&&(!l.factory||l.factory===curFactory)));
 
-      const rows4item=validRows.filter(r=>r.itemId===itemId);
-      rows4item.forEach(r=>{
-        if(!r.expiry&&!r.lotNo)return;
+      const groups=lotGroups[itemId]||{};
+      Object.values(groups).forEach(g=>{
+        if(!g.expiry&&!g.lotNo)return; // 소비기한·이력번호 둘 다 없으면 lot 미생성
         const newLot={
-          itemId, lotNo:r.lotNo||'', expiry:r.expiry||'',
-          inQty:r.qty, remainQty:r.qty, inDate:date, status:'active', factory:curFactory
+          itemId, lotNo:g.lotNo||'', expiry:g.expiry||'',
+          inQty:g.qty, remainQty:g.qty, inDate:date, status:'active', factory:curFactory
         };
         const lotRef=window.fbDoc(window.fbCollection(window.db,'lots'));
         batch.set(lotRef,newLot);
@@ -2733,14 +2824,15 @@ async function saveInbound(){
 let unifiedCatFilter='전체';
 function renderUnified(){
   const today=todayStr();
-  const UCATS=['전체','원자재','부자재','원육','제품'];
+  const UCATS=['전체','상품','부자재'];
+  if(!UCATS.includes(unifiedCatFilter)) unifiedCatFilter='전체';
 
-  // 분류 탭 카운트 (활성 품목 기준)
+  // 분류 탭 카운트 (활성 품목 기준, 분야)
   const catCounts={};
   UCATS.forEach(c=>{
     catCounts[c]=c==='전체'
       ?ITEMS.filter(i=>i.on).length
-      :ITEMS.filter(i=>i.on&&i.c1===c).length;
+      :ITEMS.filter(i=>i.on&&itemField(i)===c).length;
   });
   const catTabs=UCATS.map(c=>`
     <button class="cat-tab${c===unifiedCatFilter?' sel-'+(c==='전체'?'all':c):''}"
@@ -2750,7 +2842,7 @@ function renderUnified(){
 
   const baseItems=unifiedCatFilter==='전체'
     ?sortItems(ITEMS.filter(i=>i.on))
-    :sortItems(ITEMS.filter(i=>i.on&&i.c1===unifiedCatFilter));
+    :sortItems(ITEMS.filter(i=>i.on&&itemField(i)===unifiedCatFilter));
 
   // 각 공장별 재고 계산
   const rows=baseItems.map(it=>{
@@ -2765,10 +2857,10 @@ function renderUnified(){
     const warn=total<safety;
     return`<tr>
       <td><span class="td-code">${it.id}</span></td>
-      <td>${pill(it.c1)}</td>
-      <td style="color:#8492a6;font-size:11px">${it.c2}</td>
+      <td>${pill(itemField(it))}</td>
+      <td style="color:#8492a6;font-size:11px">${it.mid||it.c2||''}</td>
       <td style="font-weight:600">${it.nm}</td>
-      <td style="color:#8492a6;font-size:11px">${it.sp}</td>
+      <td style="color:#8492a6;font-size:11px">${it.sp||''}</td>
       <td>${it.ut}</td>
       <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:${s1<=0?'#ef4444':'#1d4ed8'}">${fmt(s1)}</td>
       <td style="text-align:right;font-family:'Courier New',monospace;font-weight:700;color:${s2<=0?'#ef4444':'#be185d'}">${fmt(s2)}</td>
@@ -2807,7 +2899,7 @@ function renderUnified(){
     <div class="cat-tabs">${catTabs}</div>
     <div class="card"><div class="tbl-wrap">
       <table><thead><tr style="background:#f8fafc">
-        <th>품목코드</th><th>분류1</th><th>분류2</th><th>제품명</th><th>규격</th><th>단위</th>
+        <th>품목코드</th><th>분야</th><th>중분류</th><th>제품명</th><th>규격</th><th>단위</th>
         <th style="text-align:right;background:#dbeafe;color:#1d4ed8;min-width:90px">🏭 1공장</th>
         <th style="text-align:right;background:#fce7f3;color:#be185d;min-width:90px">🏭 2공장</th>
         <th style="text-align:right;background:#dcfce7;color:#166534;min-width:90px;font-size:13px">합계</th>
@@ -2840,57 +2932,290 @@ function renderContent(){
 /* ══════════════════════════════
    품목 등록 모달
 ══════════════════════════════ */
+/* ══ 품목 등록 (자동 채번 + 전체 정보 입력, 섹션형) ══ */
+let curItemField='상품';
+
+function fRow(label, inner, req){
+  return `<div class="form-row" style="margin:0"><label style="font-size:12.5px;color:#475569;font-weight:500;margin-bottom:5px">${label}${req?' <span style="color:#ef4444">*</span>':''}</label>${inner}</div>`;
+}
+function fSec(title, bodyHtml){
+  return `<div style="border:1px solid #e9eef5;border-radius:12px;padding:16px 18px;margin-bottom:14px;background:#fcfdfe">
+    <div style="font-size:13px;font-weight:800;color:#1e2535;margin-bottom:13px;letter-spacing:.3px;padding-bottom:8px;border-bottom:1px solid #eef2f7">${title}</div>
+    ${bodyHtml}</div>`;
+}
+
 function openItemModal(){
   if(!canEdit()){showToast('편집 권한이 없습니다.','#ef4444');return}
+  curItemField='상품';
   document.getElementById('modal-root').innerHTML=`
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
-      <div class="modal-box">
-        <div class="modal-head"><h3>품목 등록</h3><button class="close" onclick="closeModal()">×</button></div>
-        <div class="modal-body">
-          <div class="form-row"><label>품목코드 *</label><input type="text" id="it-id" placeholder="예: RM-010"></div>
-          <div class="form-grid">
-            <div class="form-row"><label>분류1</label>
-              <select id="it-c1"><option>원자재</option><option>부자재</option><option>원육</option><option>제품</option><option>반제품</option><option>소모품</option></select>
+      <div class="modal-box" style="width:940px;max-width:96vw;max-height:92vh;overflow-y:auto">
+        <div class="modal-head" style="padding:20px 26px 15px">
+          <h3 style="font-size:17px">품목 등록 <span style="font-size:12px;color:#8492a6;font-weight:400;margin-left:6px">필수 항목은 <span style="color:#ef4444">*</span> 표시</span></h3>
+          <button class="close" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body" style="padding:20px 26px 26px">
+
+          <div style="margin-bottom:16px">
+            <label style="font-size:12.5px;color:#475569;font-weight:500;display:block;margin-bottom:7px">분야 <span style="color:#ef4444">*</span></label>
+            <div style="display:flex;gap:10px;max-width:420px">
+              <button type="button" id="fld-상품" onclick="setItemField('상품')" style="flex:1;padding:11px;border-radius:8px;border:2px solid #3b7bff;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">📦 상품</button>
+              <button type="button" id="fld-부자재" onclick="setItemField('부자재')" style="flex:1;padding:11px;border-radius:8px;border:2px solid #e4e9f0;background:#fff;color:#64748b;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit">📥 부자재</button>
             </div>
-            <div class="form-row"><label>분류2</label><input type="text" id="it-c2" placeholder="예: 철강"></div>
           </div>
-          <div class="form-row"><label>제품명 *</label><input type="text" id="it-nm" placeholder="제품명 입력"></div>
-          <div class="form-row"><label>규격</label><input type="text" id="it-sp" placeholder="예: 1200×2400mm"></div>
-          <div class="form-grid">
-            <div class="form-row"><label>단위</label><input type="text" id="it-ut" placeholder="EA/kg/m" value="EA"></div>
-            <div class="form-row"><label>거래처</label><input type="text" id="it-su" placeholder="거래처명"></div>
-          </div>
-          <div class="form-row"><label>안전재고</label><input type="number" id="it-ss" placeholder="0" value="0"></div>
-          <div class="modal-footer">
-            <button class="btn btn-white" onclick="closeModal()">취소</button>
-            <button class="btn btn-blue" onclick="saveItem()">등록</button>
+
+          ${fSec('① 코드 분류 기준', `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              ${fRow('대분류', `<select id="it-big" onchange="onBigChange();updateCodePreview()"></select>`, true)}
+              ${fRow('중분류', `<select id="it-mid" onchange="onMidChange();updateCodePreview()"><option value="">-</option></select>`, true)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('소분류', `<select id="it-sml" onchange="updateCodePreview()"><option value="">-</option></select>`, true)}
+              <div id="origin-wrap">${fRow('원산지', `<select id="it-origin" onchange="updateCodePreview()"></select>`, true)}</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('보관', `<select id="it-storage" onchange="updateCodePreview()"><option value="냉동">냉동(F)</option><option value="냉장">냉장(C)</option><option value="상온" selected>상온(A)</option></select>`, true)}
+              ${fRow('품목명', `<input type="text" id="it-nm" placeholder="예: 불고기양념">`, true)}
+            </div>
+            <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:14px 18px;margin-top:14px;display:flex;align-items:center;justify-content:space-between">
+              <span style="font-size:12.5px;color:#166534;font-weight:600">🏷 자동 생성 품목코드 <span style="font-weight:400;color:#15803d;opacity:.8">(일련번호는 저장 시 확정)</span></span>
+              <span id="code-preview" style="font-family:'Courier New',monospace;font-size:24px;font-weight:800;color:#15803d;letter-spacing:2px">—</span>
+            </div>
+          `)}
+
+          ${fSec('② 단위·포장', `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              ${fRow('출고방식', `<select id="it-out"><option value="규격">규격</option><option value="계근">계근</option></select>`, true)}
+              ${fRow('재고단위', `<input type="text" id="it-ut" placeholder="ea / kg" value="ea">`, true)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('입고단위', `<input type="text" id="it-inUt" placeholder="박스 / 묶음">`, true)}
+              ${fRow('입고단위 표준중량(kg)', `<input type="number" id="it-inKg" placeholder="12">`)}
+            </div>
+            <div class="product-only" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('내포장 단위', `<input type="text" id="it-inner" placeholder="ea / 판">`)}
+              ${fRow('내포장 표준중량·용량', `<input type="number" id="it-innerQ" placeholder="2000">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              <div class="product-only">${fRow('중량·용량 단위', `<select id="it-wu"><option value="">-</option><option value="g">g</option><option value="ml">ml</option></select>`)}</div>
+              ${fRow('입수량', `<input type="number" id="it-qty" placeholder="6">`)}
+            </div>
+          `)}
+
+          <div class="product-only">${fSec('③ 소비기한 (상품)', `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              ${fRow('소비기한 관리', `<select id="it-exp" onchange="toggleExp()"><option value="Y">관리함(Y)</option><option value="N">관리안함(N)</option></select>`, true)}
+              ${fRow('소비기한 단위', `<select id="it-expU"><option value="개월">개월</option><option value="일">일</option></select>`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('소비기한 기간', `<input type="number" id="it-expT" placeholder="12">`)}
+              <div></div>
+            </div>
+          `)}</div>
+
+          <div class="busupply-only" style="display:none">${fSec('③ 치수 (부자재)', `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              ${fRow('치수 기준', `<select id="it-dimB"><option value="">-</option><option value="외경">외경</option><option value="내경">내경</option></select>`)}
+              ${fRow('재질', `<input type="text" id="it-mat" placeholder="골판지 B골 / PE">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('가로·폭(mm)', `<input type="number" id="it-w" placeholder="600">`)}
+              ${fRow('세로(mm)', `<input type="number" id="it-d" placeholder="400">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('높이(mm)', `<input type="number" id="it-h" placeholder="200">`)}
+              ${fRow('두께(mm)', `<input type="number" id="it-t" placeholder="">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('롤 길이(m)', `<input type="number" id="it-roll" placeholder="">`)}
+              ${fRow('개당 중량(g)', `<input type="number" id="it-gw" placeholder="">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('용량(ml)', `<input type="number" id="it-vol" placeholder="">`)}
+              <div></div>
+            </div>
+          `)}</div>
+
+          ${fSec('④ 발주·원가', `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              ${fRow('최소 발주량(재고단위)', `<input type="number" id="it-moq" placeholder="60">`, true)}
+              ${fRow('발주 리드타임(일)', `<input type="number" id="it-lead" placeholder="3">`, true)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('규격', `<input type="text" id="it-sp" placeholder="2kg×6개/박스">`, true)}
+              ${fRow('바코드', `<input type="text" id="it-bar" placeholder="8801234567890">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('표준단가(원)', `<input type="number" id="it-price" placeholder="12000">`, true)}
+              ${fRow('면/과세', `<select id="it-tax"><option value="과세">과세</option><option value="면세">면세</option></select>`, true)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('거래처', `<input type="text" id="it-su" placeholder="거래처명">`)}
+              ${fRow('안전재고', `<input type="number" id="it-ss" placeholder="0" value="0">`)}
+            </div>
+          `)}
+
+          <div class="product-only">${fSec('⑤ 추가 정보 (선택)', `
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              ${fRow('원료 원산지', `<input type="text" id="it-raw" placeholder="간장: 국산">`)}
+              ${fRow('제조사', `<input type="text" id="it-maker" placeholder="삼화F&F">`)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
+              ${fRow('알레르기 유발물질', `<input type="text" id="it-allergy" placeholder="대두, 밀">`)}
+              ${fRow('비고', `<input type="text" id="it-memo" placeholder="비고">`)}
+            </div>
+          `)}</div>
+
+          <div class="busupply-only" style="display:none">${fSec('④ 비고 (부자재)', `
+            ${fRow('비고', `<input type="text" id="it-memo2" placeholder="무지·대 사이즈">`)}
+          `)}</div>
+
+          <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;padding-top:16px;border-top:1px solid #eef2f7">
+            <button class="btn btn-white" onclick="closeModal()" style="padding:11px 24px;font-size:14px">취소</button>
+            <button class="btn btn-blue" onclick="saveItem()" style="padding:11px 32px;font-size:14px;font-weight:700">+ 품목 등록</button>
           </div>
         </div>
       </div>
     </div>`;
+  setItemField('상품');
 }
 
-// 개별 품목 저장
+function setItemField(f){
+  curItemField=f;
+  document.getElementById('fld-상품').style.cssText=document.getElementById('fld-부자재').style.cssText=
+    'flex:1;padding:9px;border-radius:7px;border:2px solid #e4e9f0;background:#fff;color:#64748b;font-weight:700;cursor:pointer;font-family:inherit';
+  const sel=document.getElementById('fld-'+f);
+  sel.style.cssText='flex:1;padding:9px;border-radius:7px;border:2px solid #3b7bff;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer;font-family:inherit';
+
+  // 상품/부자재 전용 섹션 토글
+  document.querySelectorAll('.product-only').forEach(el=>el.style.display = f==='상품'?'':'none');
+  document.querySelectorAll('.busupply-only').forEach(el=>el.style.display = f==='부자재'?'':'none');
+  // 원산지: 부자재는 자동 00 → 숨김
+  const ow=document.getElementById('origin-wrap');
+  if(ow) ow.style.display = f==='부자재' ? 'none' : 'block';
+
+  const tree = f==='상품' ? CAT_PRODUCT : CAT_BUSUPPLY;
+  const bigSel=document.getElementById('it-big');
+  bigSel.innerHTML=Object.keys(tree).map(b=>`<option value="${b}">${b}</option>`).join('');
+  const oSel=document.getElementById('it-origin');
+  if(oSel) oSel.innerHTML=Object.keys(CAT_ORIGIN).filter(o=>o!=='해당없음').map(o=>`<option value="${o}">${o} (${CAT_ORIGIN[o]})</option>`).join('');
+  onBigChange();
+}
+
+function catTree(){ return curItemField==='상품' ? CAT_PRODUCT : CAT_BUSUPPLY; }
+
+function onBigChange(){
+  const big=document.getElementById('it-big').value;
+  const node=catTree()[big];
+  const midSel=document.getElementById('it-mid');
+  midSel.innerHTML=node?Object.keys(node.mid).map(m=>`<option value="${m}">${m}</option>`).join(''):'<option value="">-</option>';
+  onMidChange();
+}
+function onMidChange(){
+  const big=document.getElementById('it-big').value;
+  const mid=document.getElementById('it-mid').value;
+  const node=catTree()[big];
+  const midNode=node&&node.mid[mid];
+  const smlSel=document.getElementById('it-sml');
+  smlSel.innerHTML=midNode?Object.keys(midNode.sub).map(s=>`<option value="${s}">${s}</option>`).join(''):'<option value="">-</option>';
+  updateCodePreview();
+}
+function toggleExp(){ /* 소비기한 관리 N일 때 단위/기간 비워도 됨 — 별도 처리 불필요 */ }
+
+function buildCodePrefix(){
+  const big=document.getElementById('it-big').value;
+  const mid=document.getElementById('it-mid').value;
+  const sml=document.getElementById('it-sml').value;
+  const storage=document.getElementById('it-storage').value;
+  const node=catTree()[big]; if(!node)return null;
+  const midNode=node.mid[mid]; if(!midNode)return null;
+  const smlCode=midNode.sub[sml]; if(smlCode===undefined)return null;
+  const originCode = curItemField==='부자재' ? '00' : (CAT_ORIGIN[document.getElementById('it-origin').value]||'');
+  const storageCode = CAT_STORAGE[storage]||'';
+  if(!node.code||!midNode.code||smlCode===''||!originCode||!storageCode)return null;
+  return node.code+midNode.code+smlCode+originCode+storageCode;
+}
+function updateCodePreview(){
+  const prefix=buildCodePrefix();
+  const el=document.getElementById('code-preview');
+  if(!el)return;
+  if(!prefix){ el.textContent='—'; return; }
+  const cnt=ITEMS.filter(i=>(i.id||'').startsWith(prefix)).length;
+  el.textContent=prefix+String(cnt+1).padStart(4,'0');
+}
+
+function gv(id){ const e=document.getElementById(id); return e?e.value.trim():''; }
+function gn(id){ const e=document.getElementById(id); return e&&e.value!==''?Number(e.value):null; }
+
 async function saveItem() {
-  const id = document.getElementById('it-id').value.trim();
-  const nm = document.getElementById('it-nm').value.trim();
-  if(!id || !nm) { alert('품목코드와 제품명을 입력하세요.'); return; }
-  if(ITEMS.find(i => i.id === id)) { alert('이미 존재하는 품목코드입니다.'); return; }
+  const nm = gv('it-nm');
+  if(!nm){ alert('제품명을 입력하세요.'); return; }
+  const prefix=buildCodePrefix();
+  if(!prefix){ alert('분류·원산지·보관을 모두 선택하세요.'); return; }
+
+  // 필수(코드 외 운영필수) 점검 — 방식 A
+  const need=[['it-out','출고방식'],['it-ut','재고단위'],['it-inUt','입고단위'],['it-moq','최소 발주량'],['it-lead','발주 리드타임'],['it-sp','규격'],['it-price','표준단가']];
+  for(const [id,label] of need){ if(gv(id)===''){ alert(`[${label}] 은 필수 입력입니다.`); return; } }
+  if(curItemField==='상품' && gv('it-exp')==='Y'){
+    if(gv('it-expU')===''||gv('it-expT')===''){ alert('소비기한 관리(Y)면 단위·기간을 입력하세요.'); return; }
+  }
+  if(curItemField==='원육'){} // 해당없음
+
+  // 일련번호 확정
+  let maxSeq=0;
+  ITEMS.forEach(i=>{const id=i.id||''; if(id.startsWith(prefix)&&id.length===12){const s=parseInt(id.slice(8),10); if(!isNaN(s)&&s>maxSeq)maxSeq=s;}});
+  const id=prefix+String(maxSeq+1).padStart(4,'0');
+  if(ITEMS.find(i=>i.id===id)){ alert('코드 충돌: 다시 시도하세요.'); return; }
+
+  const big=gv('it-big'), mid=gv('it-mid'), sml=gv('it-sml');
+  const origin=curItemField==='부자재'?'해당없음':gv('it-origin');
+  const storage=gv('it-storage');
+  const c1 = curItemField==='상품' ? '제품' : '부자재';
 
   const newItem = {
-    id: id, nm: nm, on: true, c1: document.getElementById('it-c1').value, c2: document.getElementById('it-c2').value,
-    sp: document.getElementById('it-sp').value, ut: document.getElementById('it-ut').value || 'EA',
-    su: document.getElementById('it-su').value, safetyStock: Number(document.getElementById('it-ss').value) || 0
+    id, nm, on:true, c1, c2: mid,
+    field:curItemField, big, mid, sml, origin, storage,
+    outType: gv('it-out'),
+    ut: gv('it-ut')||'ea',
+    inUnit: gv('it-inUt'),
+    inKg: gn('it-inKg'),
+    innerUnit: gv('it-inner'),
+    innerQty: gn('it-innerQ'),
+    weightUnit: gv('it-wu'),
+    inQtyPer: gn('it-qty'),
+    expManage: curItemField==='상품'?gv('it-exp'):'',
+    expUnit: gv('it-expU'),
+    expTerm: gn('it-expT'),
+    moq: gn('it-moq'),
+    leadTime: gn('it-lead'),
+    sp: gv('it-sp'),
+    barcode: gv('it-bar'),
+    price: gn('it-price'),
+    tax: gv('it-tax'),
+    su: gv('it-su'),
+    safetyStock: gn('it-ss')||0,
+    // 상품 전용
+    rawOrigin: gv('it-raw'), maker: gv('it-maker'), allergy: gv('it-allergy'),
+    memo: curItemField==='상품'?gv('it-memo'):gv('it-memo2'),
+    // 부자재 전용 치수
+    dimBase: gv('it-dimB'), material: gv('it-mat'),
+    dimW: gn('it-w'), dimD: gn('it-d'), dimH: gn('it-h'), dimT: gn('it-t'),
+    rollLen: gn('it-roll'), gramW: gn('it-gw'), volume: gn('it-vol')
   };
+  // null 값 제거 (Firestore 저장 최적화)
+  Object.keys(newItem).forEach(k=>{ if(newItem[k]===null||newItem[k]==='') delete newItem[k]; });
+  newItem.id=id; newItem.nm=nm; newItem.on=true; newItem.c1=c1; // 필수키 복구
 
   try {
     const docRef = await window.fbAddDoc(window.fbCollection(window.db, "items"), newItem);
     ITEMS.push({ ...newItem, _docId: docRef.id });
     closeModal();
     renderContent();
-    showToast('파이어베이스에 품목이 저장되었습니다!', '#3b7bff');
-  } catch (error) { console.error("에러 발생: ", error); alert("저장 실패!"); }
+    showToast(`품목 등록 완료: ${id}`, '#3b7bff');
+  } catch (error) { console.error("에러: ", error); alert("저장 실패!"); }
 }
+
+
 
 /* ══════════════════════════════
    엑셀 업로드 (파이어베이스 연동 업데이트)
@@ -2972,7 +3297,7 @@ function renderExcelModal(){
       </div>
       <div style="border:1px solid #e4e9f0;border-radius:8px;overflow:auto;max-height:240px;margin-bottom:13px">
         <table style="font-size:12px"><thead style="position:sticky;top:0;background:#f8fafc"><tr>
-          <th>행</th><th>코드</th><th>분류1</th><th>분류2</th><th>제품명</th><th>규격</th><th>단위</th><th>검증</th>
+          <th>행</th><th>코드</th><th>분야</th><th>중분류</th><th>제품명</th><th>규격</th><th>단위</th><th>검증</th>
         </tr></thead><tbody>${rows}</tbody></table>
       </div>
       ${errN>0?`<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:9px 13px;margin-bottom:13px;font-size:12px;color:#b91c1c">오류 ${errN}건 제외, 정상 ${okN}건만 등록됩니다.</div>`:''}
