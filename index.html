@@ -729,6 +729,15 @@ function getEffectiveSafety(it){
 function iname(id){const it=ITEMS.find(i=>i.id===id);return it?it.nm:id}
 function iunit(id){const it=ITEMS.find(i=>i.id===id);return it?it.ut:''}
 
+/* 재고단위 선택 옵션 (수량 ea 포함). 기존 커스텀 단위는 그대로 유지 */
+function unitOptionsHTML(cur){
+  const UNITS=['ea','개','장','매','롤','박스','묶음','병','캔','kg','g','L','ml'];
+  cur=(cur||'').trim();
+  let opts=UNITS.map(u=>`<option value="${u}"${u===cur?' selected':''}>${u==='ea'?'ea (수량)':u}</option>`).join('');
+  if(cur&&!UNITS.includes(cur)) opts=`<option value="${cur}" selected>${cur} (기존)</option>`+opts;
+  return opts;
+}
+
 /* ══════════════════════════════
    정렬 헬퍼 — 분류1→분류2 ㄱㄴㄷ 오름차순
 ══════════════════════════════ */
@@ -1183,7 +1192,7 @@ function openEditItemModal(id){
           <div class="form-row"><label>제품명 *</label><input type="text" id="ei-nm" value="${it.nm}"></div>
           <div class="form-row"><label>규격</label><input type="text" id="ei-sp" value="${it.sp||''}"></div>
           <div class="form-grid">
-            <div class="form-row"><label>단위</label><input type="text" id="ei-ut" value="${it.ut||'ea'}"></div>
+            <div class="form-row"><label>단위</label><select id="ei-ut">${unitOptionsHTML(it.ut||'ea')}</select></div>
             <div class="form-row"><label>거래처</label><input type="text" id="ei-su" value="${it.su||''}"></div>
           </div>
           <div class="form-row"><label>안전재고</label><input type="number" id="ei-ss" value="${it.safetyStock||0}"></div>
@@ -2986,7 +2995,7 @@ function openItemModal(){
           ${fSec('② 단위·포장', `
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
               ${fRow('출고방식', `<select id="it-out"><option value="규격">규격</option><option value="계근">계근</option></select>`, true)}
-              ${fRow('재고단위', `<input type="text" id="it-ut" placeholder="ea / kg" value="ea">`, true)}
+              ${fRow('재고단위', `<select id="it-ut">${unitOptionsHTML('ea')}</select>`, true)}
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
               ${fRow('입고단위', `<input type="text" id="it-inUt" placeholder="박스 / 묶음">`, true)}
