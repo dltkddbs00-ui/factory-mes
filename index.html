@@ -307,22 +307,6 @@ tr:last-child td{border-bottom:none}
     <div id="sidebar-user"></div>
   </div>
   <div id="main">
-    <div id="factory-tabs-bar" style="display:none;padding:0 24px;background:#fff;border-bottom:2px solid #e4e9f0">
-      <div style="display:flex;gap:0;align-items:center">
-        <button id="ftab-1공장" onclick="switchFactory('1공장')"
-          style="padding:10px 22px;border:none;background:none;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border-bottom:3px solid transparent;color:#8492a6">
-          🏭 1공장
-        </button>
-        <button id="ftab-2공장" onclick="switchFactory('2공장')"
-          style="padding:10px 22px;border:none;background:none;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border-bottom:3px solid transparent;color:#8492a6">
-          🏭 2공장
-        </button>
-        <button id="ftab-통합보기" onclick="switchFactory('통합보기')"
-          style="padding:10px 22px;border:none;background:none;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border-bottom:3px solid transparent;color:#8492a6">
-          📊 통합보기
-        </button>
-      </div>
-    </div>
     <div id="topbar">
       <div>
         <span class="page-title" id="page-title">대시보드</span>
@@ -398,16 +382,11 @@ const ROLE_LABEL={master:'마스터',admin:'관리자',user:'일반사용자'};
 function canEdit(){
   if(!curUser)return false;
   if(isMaster())return true;
-  if(curFactory==='통합보기')return false; // 통합보기에서는 수정 불가
-  if(curUser.role==='admin'){
-    // admin은 자기 공장만 수정 가능
-    if(!curUser.factory||curUser.factory==='전체')return true;
-    return curUser.factory===curFactory;
-  }
+  if(curUser.role==='admin')return true;
   return false;
 }
 function isMaster(){return curUser&&curUser.role==='master'}
-function getActiveFactory(){return curFactory==='통합보기'?null:curFactory}
+function getActiveFactory(){return null} // 공장 구분 제거(단일 통합)
 
 /* ══════════════════════════════
    로그인/회원가입 UI
@@ -434,12 +413,7 @@ function doLogin(){
   if(u.status==='rejected'){errEl.textContent='가입이 거부된 계정입니다. 관리자에게 문의하세요.';return}
   if(u.status==='resigned'){errEl.textContent='퇴사 처리된 계정입니다.';return}
   curUser=u;
-  // 공장 초기 설정: admin은 자기 공장, master/전체는 1공장 기본
-  if(u.role==='admin' && u.factory && u.factory!=='전체'){
-    curFactory=u.factory;
-  } else {
-    curFactory='1공장';
-  }
+  curFactory='전체'; // 공장 구분 제거(단일 통합)
   document.getElementById('auth-screen').classList.add('gone');
   errEl.textContent='';
   initNav();renderSidebarUser();showFactoryTabs();renderTopBtns();renderContent();
@@ -486,8 +460,7 @@ function renderSidebarUser(){
   if(!curUser)return;
   const rc={master:'#fef3c7:#92400e',admin:'#dbeafe:#1d4ed8',user:'#f1f5f9:#64748b'};
   const [rbg,rfc]=(rc[curUser.role]||'#f1f5f9:#64748b').split(':');
-  const factoryLabel=curUser.factory&&curUser.factory!=='전체'
-    ?`<span style="font-size:9px;padding:1px 6px;border-radius:99px;background:#1e2535;color:#94a3b8;margin-left:4px">${curUser.factory}</span>`:'';
+  const factoryLabel=''; // 공장 구분 제거
   document.getElementById('sidebar-user').innerHTML=`
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:0 18px">
       <div style="width:32px;height:32px;border-radius:99px;background:${rbg};color:${rfc};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">${curUser.name[0]}</div>
@@ -561,7 +534,7 @@ let PREV_STOCK_SNAP={};
 let SAFETY_STOCK={};
 
 let curMenu='dashboard';
-let curFactory='1공장'; // 현재 선택된 공장 (1공장/2공장/통합보기)
+let curFactory='전체'; // 공장 구분 제거 — 단일 통합 재고풀(필터 미사용)
 let showInactive=false;
 let txnDate=todayStr();
 let txnCatFilter='상품';  // 기본값 상품
@@ -602,35 +575,24 @@ function calcStockUpto(itemId,beforeDate,factory){
   let s=0;
   TXN_LOG.forEach(t=>{
     if(t.iid!==itemId||t.dt>=beforeDate)return;
-    if(factory&&factory!=='통합보기'&&t.factory&&t.factory!==factory)return;
     if(t.tp==='입고')s+=t.qty;
     else if(t.tp==='출고'||t.tp==='폐기')s-=t.qty;
     else if(t.tp==='재고조정')s+=t.qty;
   });
   return s;
 }
-function getPrevStock(itemId,date,factory){
-  const f=factory!==undefined?factory:curFactory;
-  return calcStockUpto(itemId,date,f==='통합보기'?null:f);
+function getPrevStock(itemId,date){
+  return calcStockUpto(itemId,date);
 }
-function getTodayStock(itemId,date,factory){
-  const f=factory!==undefined?factory:curFactory;
-  if(f==='통합보기'){
-    // 통합보기: 1공장+2공장 합산
-    const p1=calcStockUpto(itemId,date,'1공장');
-    const p2=calcStockUpto(itemId,date,'2공장');
-    const c1=getSheetCell(itemId,date,'1공장');
-    const c2=getSheetCell(itemId,date,'2공장');
-    return (p1+c1.in-c1.out-c1.scrap+c1.adj)+(p2+c2.in-c2.out-c2.scrap+c2.adj);
-  }
-  const p=getPrevStock(itemId,date,f);
-  const c=getSheetCell(itemId,date,f);
+function getTodayStock(itemId,date){
+  const p=getPrevStock(itemId,date);
+  const c=getSheetCell(itemId,date);
   return p+c.in-c.out-c.scrap+c.adj;
 }
 function getSheetCell(itemId,date,factory){
   // TXN_LOG 기반으로 특정 날짜+품목+공장 수량 반환
   const zero={in:0,out:0,scrap:0,adj:0};
-  const logs=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId&&(!factory||!t.factory||t.factory===factory));
+  const logs=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId);
   if(!logs.length)return zero;
   return logs.reduce((acc,t)=>{
     if(t.tp==='입고')acc.in+=t.qty;
@@ -699,7 +661,7 @@ function calcAutoSafetyStock(itemId,factory){
   const from=new Date();from.setDate(from.getDate()-10);
   const fromStr=from.toISOString().slice(0,10);
   const totalOut=TXN_LOG
-    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today&&(f==='통합보기'||!t.factory||t.factory===f))
+    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today)
     .reduce((s,t)=>s+t.qty,0);
   return Math.ceil((totalOut/10)*15);
 }
@@ -712,7 +674,7 @@ function calcExpectedDays(itemId,c1,factory){
   const from=new Date();from.setDate(from.getDate()-30);
   const fromStr=from.toISOString().slice(0,10);
   const totalOut=TXN_LOG
-    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today&&(f==='통합보기'||!t.factory||t.factory===f))
+    .filter(t=>t.iid===itemId&&t.tp==='출고'&&t.dt>=fromStr&&t.dt<=today)
     .reduce((s,t)=>s+t.qty,0);
   const avgPerDay=totalOut/30;
   if(avgPerDay<=0)return null;
@@ -798,7 +760,6 @@ function getActiveLots(itemId,factory){
   const f=factory!==undefined?factory:curFactory;
   return LOTS.filter(l=>{
     if(l.itemId!==itemId||l.status!=='active'||l.remainQty<=0)return false;
-    if(f&&f!=='통합보기'&&l.factory&&l.factory!==f)return false;
     return true;
   }).sort((a,b)=>(a.expiry||'').localeCompare(b.expiry||''));
 }
@@ -927,9 +888,9 @@ function switchFactory(f){
 }
 
 function showFactoryTabs(){
+  // 공장 구분 제거 — 상단 공장 탭 바 숨김
   const bar=document.getElementById('factory-tabs-bar');
-  if(bar) bar.style.display='block';
-  switchFactory(curFactory);
+  if(bar) bar.style.display='none';
 }
 
 function initNav(){
@@ -1055,8 +1016,8 @@ function renderDashboard(){
 /* ══════════════════════════════
    품목 마스터 (파이어베이스 연동 업데이트)
 ══════════════════════════════ */
-let expandedItem=null; // 펼쳐진 품목코드
-function toggleItemDetail(id){ expandedItem = (expandedItem===id?null:id); renderContent(); }
+let expandedItems=new Set(); // 펼쳐진 품목코드들 (독립적으로 열고 닫기)
+function toggleItemDetail(id){ if(expandedItems.has(id))expandedItems.delete(id); else expandedItems.add(id); renderContent(); }
 
 function renderItems(){
   const ITEM_CATS=['전체','상품','부자재'];
@@ -1115,8 +1076,8 @@ function renderItems(){
   const rows=vis.length===0
     ?`<tr><td colspan="9" style="padding:32px;text-align:center;color:#8492a6">등록된 품목이 없습니다.</td></tr>`
     :vis.map(it=>{
-      const open=expandedItem===it.id;
-      const main=`<tr style="${!it.on?'opacity:.5;background:#fafafa':''}${open?'background:#eff6ff':''}">
+      const open=expandedItems.has(it.id);
+      const main=`<tr data-irow="${it.id}" style="${!it.on?'opacity:.5;background:#fafafa':''}${open?'background:#eff6ff':''}">
         <td style="text-align:center"><button onclick="toggleItemDetail('${it.id}')" style="border:none;background:none;cursor:pointer;color:#3b7bff;font-size:13px">${open?'▼':'▸'}</button></td>
         <td><span class="td-code">${it.id}</span></td>
         <td>${pill(it.field||it.c1)}</td>
@@ -1125,8 +1086,8 @@ function renderItems(){
         <td style="color:#8492a6;font-size:11px">${it.sp||''}</td>
         <td>${it.ut||''}</td>
         <td style="text-align:right;font-family:'Courier New',monospace">${it.price?fmt(it.price):'-'}</td>
-        <td><label class="toggle"><input type="checkbox" ${it.on?'checked':''} onchange="toggleItem('${it.id}',this.checked)"><div class="toggle-track"><div class="toggle-thumb"></div></div></label>
-          ${canEdit()?`<button class="btn btn-sm" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;margin-left:4px" onclick="openEditItemModal('${it.id}')">✏</button>
+        <td><label class="toggle" title="${it.on?'사용 중 — 클릭 시 비사용':'비사용 — 클릭 시 사용'}"><input type="checkbox" ${it.on?'checked':''} onchange="toggleItem('${it.id}',this.checked)"><div class="toggle-track"><div class="toggle-thumb"></div></div></label>
+          ${canEdit()?`<button class="btn btn-sm" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;margin-left:4px" onclick="openEditItemModal('${it.id}')" title="수정">✏</button>
           <button class="btn btn-danger btn-sm" onclick="deleteItem('${it.id}')" title="삭제">🗑</button>`:''}</td>
       </tr>`;
       return main + (open?detailRow(it):'');
@@ -1500,11 +1461,11 @@ async function saveSheet() {
     if(inV + outV + scrapV + adjV === 0) continue;
 
     // ① 같은 날짜+품목+공장 기존 레코드 삭제 → 중복 방지 핵심 처리
-    const existing = TXN_LOG.filter(t => t.dt === date && t.iid === it.id && (!t.factory||t.factory===curFactory));
+    const existing = TXN_LOG.filter(t => t.dt === date && t.iid === it.id && true);
     existing.forEach(t => {
       if(t._docId) batch.delete(window.fbDoc(window.db, 'txns', t._docId));
     });
-    TXN_LOG = TXN_LOG.filter(t => !(t.dt === date && t.iid === it.id && (!t.factory||t.factory===curFactory)));
+    TXN_LOG = TXN_LOG.filter(t => !(t.dt === date && t.iid === it.id && true));
     if(TXN_SHEET[date]) delete TXN_SHEET[date][it.id];
 
     // ② TXN_SHEET 업데이트
@@ -1517,10 +1478,10 @@ async function saveSheet() {
     // ③ 새 레코드 생성
     const ts = Date.now();
     const logs = [];
-    if(inV    > 0) logs.push({ dt:date, tp:'입고',    iid:it.id, qty:inV,    nt:'', mg:curUser.name, factory:curFactory });
-    if(outV   > 0) logs.push({ dt:date, tp:'출고',    iid:it.id, qty:outV,   nt:'', mg:curUser.name, factory:curFactory });
-    if(scrapV > 0) logs.push({ dt:date, tp:'폐기',    iid:it.id, qty:scrapV, nt:'', mg:curUser.name, factory:curFactory });
-    if(adjV  !== 0)logs.push({ dt:date, tp:'재고조정',iid:it.id, qty:adjV,   nt:'', mg:curUser.name, factory:curFactory });
+    if(inV    > 0) logs.push({ dt:date, tp:'입고',    iid:it.id, qty:inV,    nt:'', mg:curUser.name });
+    if(outV   > 0) logs.push({ dt:date, tp:'출고',    iid:it.id, qty:outV,   nt:'', mg:curUser.name });
+    if(scrapV > 0) logs.push({ dt:date, tp:'폐기',    iid:it.id, qty:scrapV, nt:'', mg:curUser.name });
+    if(adjV  !== 0)logs.push({ dt:date, tp:'재고조정',iid:it.id, qty:adjV,   nt:'', mg:curUser.name });
 
     logs.forEach((log, i) => {
       log.id = `T-${ts}-${it.id}-${i}`;
@@ -1539,7 +1500,7 @@ async function saveSheet() {
         if(pending.expiry || pending.lotNo){
           const newLot = {
             itemId: it.id, lotNo: pending.lotNo||'', expiry: pending.expiry||'',
-            inQty: inV, remainQty: inV, inDate: date, status:'active', factory:curFactory
+            inQty: inV, remainQty: inV, inDate: date, status:'active'
           };
           const lotRef = window.fbDoc(window.fbCollection(window.db,'lots'));
           batch.set(lotRef, newLot);
@@ -1665,7 +1626,7 @@ function renderInventory(){
       const activeLots = getActiveLots(it.id,curFactory);
 
       // lot 등록 창고재고 합산 (현재 공장 기준)
-      const factoryLots = LOTS.filter(l=>l.itemId===it.id&&(curFactory==='통합보기'||!l.factory||l.factory===curFactory));
+      const factoryLots = LOTS.filter(l=>l.itemId===it.id&&true);
       const lotStock = hasLot
         ? factoryLots.filter(l=>l.status==='active'&&l.remainQty>0).reduce((s,l)=>s+l.remainQty,0)
         : null;
@@ -1848,7 +1809,7 @@ function renderLedger(){
 
   // 오늘 출고/폐기 발생 품목 — 외부 스코프에서 선언해야 buildNonLotRows에서도 참조 가능
   const todayTxnItems=new Set(
-    TXN_LOG.filter(t=>t.dt===today&&(t.tp==='출고'||t.tp==='폐기')&&(curFactory==='통합보기'||!t.factory||t.factory===curFactory)).map(t=>t.iid)
+    TXN_LOG.filter(t=>t.dt===today&&(t.tp==='출고'||t.tp==='폐기')&&true).map(t=>t.iid)
   );
 
   // 탭 카운트: 수불 이력 있는 품목 수 (분야 기준)
@@ -1870,7 +1831,6 @@ function renderLedger(){
     let lotList=LOTS.filter(l=>{
       const it=ITEMS.find(i=>i.id===l.itemId);
       if(!it||!isLotItem(it))return false;
-      if(curFactory!=='통합보기'&&l.factory&&l.factory!==curFactory)return false;
       if(ledgerCatFilter!=='전체'&&itemField(it)!==ledgerCatFilter)return false;
       if(ledgerFilter.iid&&l.itemId!==ledgerFilter.iid)return false;
       if(ledgerDateTo&&l.inDate>ledgerDateTo)return false;
@@ -1904,7 +1864,6 @@ function renderLedger(){
     candidateItems.forEach(i=>{txnByItem[i.id]={iid:i.id,in:0,out:0,scrap:0,adj:0,mg:''};});
     TXN_LOG.filter(t=>{
       if(!txnByItem[t.iid])return false;
-      if(curFactory!=='통합보기'&&t.factory&&t.factory!==curFactory)return false;
       if(ledgerDateFrom&&t.dt<ledgerDateFrom)return false;
       if(ledgerDateTo&&t.dt>ledgerDateTo)return false;
       return true;
@@ -1989,7 +1948,6 @@ function renderLedger(){
     candidateItems.forEach(i=>{aggByItem[i.id]={iid:i.id,in:0,out:0,scrap:0,adj:0,mg:''};});
     TXN_LOG.filter(t=>{
       if(!aggByItem[t.iid])return false;
-      if(curFactory!=='통합보기'&&t.factory&&t.factory!==curFactory)return false;
       if(ledgerDateFrom&&t.dt<ledgerDateFrom)return false;
       if(ledgerDateTo&&t.dt>ledgerDateTo)return false;
       return true;
@@ -2588,7 +2546,7 @@ function changeInboundDate(date){
 
 function loadInboundByDate(date){
   // 해당 날짜의 입고 txn 조회 (현재 공장 기준)
-  const dayTxns=TXN_LOG.filter(t=>t.dt===date&&t.tp==='입고'&&(!t.factory||t.factory===curFactory));
+  const dayTxns=TXN_LOG.filter(t=>t.dt===date&&t.tp==='입고'&&true);
   if(dayTxns.length===0){
     // 데이터 없으면 초기화
     inboundRows=[];
@@ -2597,7 +2555,7 @@ function loadInboundByDate(date){
   }
 
   // 해당 날짜의 lot 조회 (현재 공장 기준)
-  const dayLots=LOTS.filter(l=>l.inDate===date&&(!l.factory||l.factory===curFactory));
+  const dayLots=LOTS.filter(l=>l.inDate===date&&true);
 
   const newRows=[];
   dayTxns.forEach(t=>{
@@ -2782,12 +2740,12 @@ async function saveInbound(){
     if(!it)continue;
 
     // ③ 기존 입고 txn 삭제 (현재 공장 기준 — 중복 방지)
-    const existing=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId&&t.tp==='입고'&&(!t.factory||t.factory===curFactory));
+    const existing=TXN_LOG.filter(t=>t.dt===date&&t.iid===itemId&&t.tp==='입고'&&true);
     existing.forEach(t=>{if(t._docId)batch.delete(window.fbDoc(window.db,'txns',t._docId))});
-    TXN_LOG=TXN_LOG.filter(t=>!(t.dt===date&&t.iid===itemId&&t.tp==='입고'&&(!t.factory||t.factory===curFactory)));
+    TXN_LOG=TXN_LOG.filter(t=>!(t.dt===date&&t.iid===itemId&&t.tp==='입고'&&true));
 
     // ④ 새 txn 레코드 생성 (해당 품목 총 입고 합산 1건)
-    const log={dt:date,tp:'입고',iid:itemId,qty:totalQty,nt:'입고관리',mg:curUser.name,factory:curFactory,id:`T-${Date.now()}-${itemId}-in`};
+    const log={dt:date,tp:'입고',iid:itemId,qty:totalQty,nt:'입고관리',mg:curUser.name,id:`T-${Date.now()}-${itemId}-in`};
     const newRef=window.fbDoc(window.fbCollection(window.db,'txns'));
     batch.set(newRef,log);
     log._docId=newRef.id;
@@ -2796,16 +2754,16 @@ async function saveInbound(){
     // ⑤ Lot 생성 — lot 정보별 그룹 합산 결과로 생성
     if(itemNeedsLot(it)){
       // 기존 lot 삭제 (현재 공장 기준 — 중복 방지)
-      const existingLots=LOTS.filter(l=>l.itemId===itemId&&l.inDate===date&&(!l.factory||l.factory===curFactory));
+      const existingLots=LOTS.filter(l=>l.itemId===itemId&&l.inDate===date&&true);
       existingLots.forEach(l=>{if(l._docId)batch.delete(window.fbDoc(window.db,'lots',l._docId))});
-      LOTS=LOTS.filter(l=>!(l.itemId===itemId&&l.inDate===date&&(!l.factory||l.factory===curFactory)));
+      LOTS=LOTS.filter(l=>!(l.itemId===itemId&&l.inDate===date&&true));
 
       const groups=lotGroups[itemId]||{};
       Object.values(groups).forEach(g=>{
         if(!g.expiry&&!g.lotNo)return; // 소비기한·이력번호 둘 다 없으면 lot 미생성
         const newLot={
           itemId, lotNo:g.lotNo||'', expiry:g.expiry||'',
-          inQty:g.qty, remainQty:g.qty, inDate:date, status:'active', factory:curFactory
+          inQty:g.qty, remainQty:g.qty, inDate:date, status:'active'
         };
         const lotRef=window.fbDoc(window.fbCollection(window.db,'lots'));
         batch.set(lotRef,newLot);
@@ -2922,10 +2880,6 @@ function renderUnified(){
 
 function renderContent(){
   const el=document.getElementById('content');
-  if(curFactory==='통합보기'){
-    el.innerHTML=renderUnified();
-    return;
-  }
   switch(curMenu){
     case 'dashboard': el.innerHTML=renderDashboard();break;
     case 'items':     el.innerHTML=renderItems();break;
@@ -2957,7 +2911,7 @@ function openItemModal(){
   if(!canEdit()){showToast('편집 권한이 없습니다.','#ef4444');return}
   curItemField='상품';
   document.getElementById('modal-root').innerHTML=`
-    <div class="modal-bg" onclick="if(event.target===this)closeModal()">
+    <div class="modal-bg" onclick="if(event.target===this)showToast('작성 중인 내용 보존을 위해 [취소] 또는 ✕ 로 닫아 주세요.','#f59e0b')">
       <div class="modal-box" style="width:940px;max-width:96vw;max-height:92vh;overflow-y:auto">
         <div class="modal-head" style="padding:20px 26px 15px">
           <h3 style="font-size:17px">품목 등록 <span style="font-size:12px;color:#8492a6;font-weight:400;margin-left:6px">필수 항목은 <span style="color:#ef4444">*</span> 표시</span></h3>
@@ -2976,10 +2930,10 @@ function openItemModal(){
           ${fSec('① 코드 분류 기준', `
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
               ${fRow('대분류', `<select id="it-big" onchange="onBigChange();updateCodePreview()"></select>`, true)}
-              ${fRow('중분류', `<select id="it-mid" onchange="onMidChange();updateCodePreview()"><option value="">-</option></select>`, true)}
+              ${fRow('중분류', `<select id="it-mid" onchange="onMidChange();updateCodePreview()"><option value="">- 선택 -</option></select>`, true)}
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
-              ${fRow('소분류', `<select id="it-sml" onchange="updateCodePreview()"><option value="">-</option></select>`, true)}
+              ${fRow('소분류', `<select id="it-sml" onchange="updateCodePreview()"><option value="">- 선택 -</option></select>`, true)}
               <div id="origin-wrap">${fRow('원산지', `<select id="it-origin" onchange="updateCodePreview()"></select>`, true)}</div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
@@ -3006,7 +2960,7 @@ function openItemModal(){
               ${fRow('내포장 표준중량·용량', `<input type="number" id="it-innerQ" placeholder="2000">`)}
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
-              <div class="product-only">${fRow('중량·용량 단위', `<select id="it-wu"><option value="">-</option><option value="g">g</option><option value="ml">ml</option></select>`)}</div>
+              <div class="product-only">${fRow('중량·용량 단위', `<select id="it-wu"><option value="">(해당없음)</option><option value="g">g</option><option value="ml">ml</option></select>`)}</div>
               ${fRow('입수량', `<input type="number" id="it-qty" placeholder="6">`)}
             </div>
           `)}
@@ -3024,7 +2978,7 @@ function openItemModal(){
 
           <div class="busupply-only" style="display:none">${fSec('③ 치수 (부자재)', `
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
-              ${fRow('치수 기준', `<select id="it-dimB"><option value="">-</option><option value="외경">외경</option><option value="내경">내경</option></select>`)}
+              ${fRow('치수 기준', `<select id="it-dimB"><option value="">(해당없음)</option><option value="외경">외경</option><option value="내경">내경</option></select>`)}
               ${fRow('재질', `<input type="text" id="it-mat" placeholder="골판지 B골 / PE">`)}
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px">
@@ -3117,7 +3071,7 @@ function onBigChange(){
   const big=document.getElementById('it-big').value;
   const node=catTree()[big];
   const midSel=document.getElementById('it-mid');
-  midSel.innerHTML=node?Object.keys(node.mid).map(m=>`<option value="${m}">${m}</option>`).join(''):'<option value="">-</option>';
+  midSel.innerHTML='<option value="">- 선택 -</option>'+(node?Object.keys(node.mid).map(m=>`<option value="${m}">${m}</option>`).join(''):'');
   onMidChange();
 }
 function onMidChange(){
@@ -3126,7 +3080,7 @@ function onMidChange(){
   const node=catTree()[big];
   const midNode=node&&node.mid[mid];
   const smlSel=document.getElementById('it-sml');
-  smlSel.innerHTML=midNode?Object.keys(midNode.sub).map(s=>`<option value="${s}">${s}</option>`).join(''):'<option value="">-</option>';
+  smlSel.innerHTML='<option value="">- 선택 -</option>'+(midNode?Object.keys(midNode.sub).map(s=>`<option value="${s}">${s}</option>`).join(''):'');
   updateCodePreview();
 }
 function toggleExp(){ /* 소비기한 관리 N일 때 단위/기간 비워도 됨 — 별도 처리 불필요 */ }
@@ -3157,18 +3111,42 @@ function gv(id){ const e=document.getElementById(id); return e?e.value.trim():''
 function gn(id){ const e=document.getElementById(id); return e&&e.value!==''?Number(e.value):null; }
 
 async function saveItem() {
+  // ── 미입력 필수항목 하이라이트 초기화 ──
+  const HILITE=['it-nm','it-big','it-mid','it-sml','it-origin','it-storage','it-out','it-ut','it-inUt','it-moq','it-lead','it-sp','it-price','it-expU','it-expT'];
+  HILITE.forEach(id=>{const el=document.getElementById(id); if(el){el.style.border='';el.style.background='';}});
+  const markMiss=(id,msg)=>{
+    const el=document.getElementById(id);
+    if(el){ el.style.border='1.5px solid #ef4444'; el.style.background='#fef2f2';
+      try{el.focus();el.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){} }
+    showToast(msg,'#ef4444');
+  };
+
   const nm = gv('it-nm');
-  if(!nm){ alert('제품명을 입력하세요.'); return; }
+  if(!nm){ markMiss('it-nm','품목명을 입력하세요.'); return; }
+
+  // 분류·원산지·보관 개별 점검 (코드 채번 필수) — 비어 있는 첫 항목을 표시
+  if(gv('it-big')===''){ markMiss('it-big','대분류를 선택하세요.'); return; }
+  if(gv('it-mid')===''){ markMiss('it-mid','중분류를 선택하세요.'); return; }
+  if(gv('it-sml')===''){ markMiss('it-sml','소분류를 선택하세요.'); return; }
+  if(curItemField!=='부자재' && gv('it-origin')===''){ markMiss('it-origin','원산지를 선택하세요.'); return; }
+  if(gv('it-storage')===''){ markMiss('it-storage','보관방법을 선택하세요.'); return; }
   const prefix=buildCodePrefix();
-  if(!prefix){ alert('분류·원산지·보관을 모두 선택하세요.'); return; }
+  if(!prefix){ showToast('분류·원산지·보관 코드를 확인하세요.','#ef4444'); return; }
 
   // 필수(코드 외 운영필수) 점검 — 방식 A
   const need=[['it-out','출고방식'],['it-ut','재고단위'],['it-inUt','입고단위'],['it-moq','최소 발주량'],['it-lead','발주 리드타임'],['it-sp','규격'],['it-price','표준단가']];
-  for(const [id,label] of need){ if(gv(id)===''){ alert(`[${label}] 은 필수 입력입니다.`); return; } }
+  for(const [id,label] of need){ if(gv(id)===''){ markMiss(id,`[${label}] 은(는) 필수 입력입니다.`); return; } }
   if(curItemField==='상품' && gv('it-exp')==='Y'){
-    if(gv('it-expU')===''||gv('it-expT')===''){ alert('소비기한 관리(Y)면 단위·기간을 입력하세요.'); return; }
+    if(gv('it-expU')===''||gv('it-expT')===''){ markMiss(gv('it-expU')===''?'it-expU':'it-expT','소비기한 관리(Y)면 단위·기간을 입력하세요.'); return; }
   }
   if(curItemField==='원육'){} // 해당없음
+
+  // ── #9 동일 품목명 중복 등록 경고 ──
+  const _nmKey=nm.replace(/\s+/g,'').toLowerCase();
+  const _dup=ITEMS.find(i=>(i.nm||'').replace(/\s+/g,'').toLowerCase()===_nmKey);
+  if(_dup){
+    if(!confirm(`⚠ 이미 동일한 품목명이 등록되어 있습니다.\n\n· 기존 품목: ${_dup.nm} (${_dup.id})\n· 분야: ${itemField(_dup)} / 중분류: ${_dup.mid||_dup.c2||'-'}\n\n동일 품목이 다른 코드로 중복 등록될 수 있습니다.\n그래도 별도 품목으로 등록하시겠습니까?`)){ markMiss('it-nm','중복 등록을 취소했습니다. 품목명을 확인하세요.'); return; }
+  }
 
   // 일련번호 확정
   let maxSeq=0;
@@ -3219,8 +3197,17 @@ async function saveItem() {
     const docRef = await window.fbAddDoc(window.fbCollection(window.db, "items"), newItem);
     ITEMS.push({ ...newItem, _docId: docRef.id });
     closeModal();
+    // ── 등록 즉시 노출: 등록한 분야 탭으로 전환 + 비사용 숨김이어도 신규는 사용상태 ──
+    itemCatFilter = curItemField;   // '상품' 또는 '부자재'
     renderContent();
-    showToast(`품목 등록 완료: ${id}`, '#3b7bff');
+    showToast(`품목 등록 완료: ${nm} (${id})`, '#3b7bff');
+    // 방금 등록한 행으로 스크롤 + 노란색 깜빡임 하이라이트
+    setTimeout(()=>{
+      const el=document.querySelector(`tr[data-irow="${id}"]`);
+      if(el){ el.scrollIntoView({block:'center',behavior:'smooth'});
+        el.style.transition='background .4s'; const prev=el.style.background; el.style.background='#fef9c3';
+        setTimeout(()=>{ el.style.background=prev||''; },1600); }
+    },80);
   } catch (error) { console.error("에러: ", error); alert("저장 실패!"); }
 }
 
